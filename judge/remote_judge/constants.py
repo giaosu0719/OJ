@@ -3,6 +3,20 @@ from datetime import timedelta
 from django.conf import settings
 
 REMOTE_LANGUAGE_KEY = 'REMOTE'
+# Used when the REMOTE language row is missing, e.g. after `loaddata language_all` on a fresh install reused its id.
+REMOTE_LANGUAGE_DEFAULTS = {
+    'name': 'Remote',
+    'short_name': 'Remote',
+    'common_name': 'Remote',
+    'ace': 'text',
+    'pygments': 'text',
+    'template': '',
+    'info': '',
+    'description': 'Submitted on a remote judge.',
+    'extension': 'txt',
+    'include_in_problem': False,
+    'file_only': False,
+}
 
 WINDOW = timedelta(seconds=getattr(settings, 'REMOTE_JUDGE_WINDOW', 60))
 SKEW = timedelta(seconds=getattr(settings, 'REMOTE_JUDGE_SKEW', 5))
