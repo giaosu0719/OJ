@@ -14,6 +14,7 @@ from judge.judgeapi import abort_submission, judge_submission
 from judge.models.problem import Problem, SubmissionSourceAccess
 from judge.models.profile import Profile
 from judge.models.runtime import Language
+from judge.remote_judge.constants import REMOTE_LANGUAGE_KEY
 from judge.utils.unicode import utf8bytes
 
 __all__ = ['SUBMISSION_RESULT', 'Submission', 'SubmissionSource', 'SubmissionTestCase']
@@ -126,7 +127,13 @@ class Submission(models.Model):
     def is_locked(self):
         return self.locked_after is not None and self.locked_after < timezone.now()
 
+    @property
+    def is_remote(self):
+        return self.language.key == REMOTE_LANGUAGE_KEY
+
     def judge(self, *args, rejudge=False, force_judge=False, rejudge_user=None, **kwargs):
+        if self.is_remote:
+            return
         if force_judge or not self.is_locked:
             if rejudge:
                 with revisions.create_revision(manage_manually=True):
@@ -139,6 +146,8 @@ class Submission(models.Model):
     judge.alters_data = True
 
     def abort(self):
+        if self.is_remote:
+            return
         abort_submission(self)
 
     abort.alters_data = True

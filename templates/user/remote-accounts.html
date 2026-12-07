@@ -1,0 +1,104 @@
+{% extends "user/user-base.html" %}
+
+{% block user_media %}
+    <style>
+        .remote-block {
+            display: block;
+            width: 480px;
+            max-width: 100%;
+            margin: 0 auto 1.5em;
+        }
+
+        .remote-block form {
+            display: inline;
+        }
+
+        .remote-block .block-header {
+            font-size: 1.1em;
+            margin-bottom: 0.5em;
+        }
+
+        .remote-block input[type=text] {
+            width: 260px;
+        }
+
+        .remote-note {
+            margin: 0.5em 0;
+        }
+    </style>
+{% endblock %}
+
+{% block title_ruler %}{% endblock %}
+
+{% block title_row %}
+    {% set tab = 'edit' %}
+    {% set user = request.profile %}
+    {% include "user/user-tabs.html" %}
+{% endblock %}
+
+{% block body %}
+    <div class="centered-form">
+        <h3>{{ _('Linked judge accounts') }}</h3>
+        <p>
+            {{ _('Link your handle on a remote judge to submit to problems that are judged there. We never see your code: we only check that the handle belongs to you and read the verdicts.') }}
+        </p>
+
+        {% for block in blocks %}
+            {% set account = block.account %}
+            <div class="remote-block">
+                <div class="block-header">{{ block.name }}</div>
+
+                {% if account and account.is_verified %}
+                    <div>
+                        {{ _('Linked handle:') }} <b>{{ account.handle }}</b>
+                        <span class="grayed">({{ _('verified on') }} {{ account.verified_at|date(_("N j, Y")) }})</span>
+                    </div>
+                    <form action="{{ url('user_remote_accounts') }}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="judge" value="{{ block.key }}">
+                        <input type="hidden" name="action" value="unlink">
+                        <button type="submit" class="button">{{ _('Unlink') }}</button>
+                    </form>
+                    <div class="grayed remote-note">
+                        {{ _('Changing the handle requires unlinking first.') }}
+                    </div>
+                {% elif account and account.verify_code %}
+                    <div class="remote-note">
+                        {{ _('Within %(minutes)d minutes, submit any code that fails to compile to the problem below from %(handle)s, then press Verify.', minutes=verify_window_minutes, handle=account.handle) }}
+                    </div>
+                    <div class="remote-note">
+                        <a href="{{ block.problem_url }}" target="_blank" rel="noopener">{{ account.verify_code }}</a>
+                    </div>
+                    {% if block.key == 'atcoder' %}
+                        <div class="grayed remote-note">
+                            {{ _('AtCoder results reach us about 5 minutes late; if Verify fails, try again a few minutes later.') }}
+                        </div>
+                    {% endif %}
+                    <form action="{{ url('user_remote_accounts') }}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="judge" value="{{ block.key }}">
+                        <input type="hidden" name="action" value="verify">
+                        <button type="submit" class="button">{{ _('Verify') }}</button>
+                    </form>
+                    <form action="{{ url('user_remote_accounts') }}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="judge" value="{{ block.key }}">
+                        <input type="hidden" name="action" value="start">
+                        <input type="text" name="handle" value="{{ account.handle }}" maxlength="{{ max_handle_length }}"
+                               required placeholder="{{ _('Handle') }}">
+                        <button type="submit" class="button">{{ _('Start again') }}</button>
+                    </form>
+                {% else %}
+                    <form action="{{ url('user_remote_accounts') }}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="judge" value="{{ block.key }}">
+                        <input type="hidden" name="action" value="start">
+                        <input type="text" name="handle" maxlength="{{ max_handle_length }}" required
+                               placeholder="{{ _('Handle') }}">
+                        <button type="submit" class="button">{{ _('Start verification') }}</button>
+                    </form>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+{% endblock %}

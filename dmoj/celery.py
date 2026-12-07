@@ -54,6 +54,13 @@ app.conf.beat_schedule = {
             'expires': 60,
         },
     },
+    'remote-judge-tick': {
+        'task': 'judge.tasks.remote_judge.remote_judge_tick',
+        'schedule': 10.0,
+        'options': {
+            'expires': 10,
+        },
+    },
 }
 
 

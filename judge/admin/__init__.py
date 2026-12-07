@@ -10,6 +10,7 @@ from judge.admin.interface import BlogPostAdmin, BlogPostTagAdmin, FlatPageAdmin
 from judge.admin.organization import OrganizationAdmin, OrganizationRequestAdmin
 from judge.admin.problem import ProblemAdmin
 from judge.admin.profile import ProfileAdmin, UserAdmin
+from judge.admin.remote_judge import RemoteAccountAdmin, RemoteSubmissionAdmin
 from judge.admin.runtime import JudgeAdmin, LanguageAdmin
 from judge.admin.submission import SubmissionAdmin
 from judge.admin.tag import TagAdmin, TagGroupAdmin, TagProblemAdmin
@@ -18,7 +19,7 @@ from judge.admin.ticket import TicketAdmin
 from judge.models import AvatarFrame, Badge, Banner, BlogPost, BlogPostTag, Comment, CommentLock, Contest, \
     ContestParticipation, ContestTag, Judge, Language, License, MiscConfig, Nameplate, NavigationBar, \
     Organization, OrganizationProblemTag, OrganizationRequest, Problem, ProblemGroup, ProblemType, Profile, \
-    Submission, Tag, TagGroup, TagProblem, Ticket
+    RemoteAccount, RemoteSubmission, Submission, Tag, TagGroup, TagProblem, Ticket
 
 admin.site.register(BlogPost, BlogPostAdmin)
 admin.site.register(BlogPostTag, BlogPostTagAdmin)
@@ -46,6 +47,8 @@ admin.site.register(Problem, ProblemAdmin)
 admin.site.register(ProblemGroup, ProblemGroupAdmin)
 admin.site.register(ProblemType, ProblemTypeAdmin)
 admin.site.register(Profile, ProfileAdmin)
+admin.site.register(RemoteAccount, RemoteAccountAdmin)
+admin.site.register(RemoteSubmission, RemoteSubmissionAdmin)
 admin.site.register(Submission, SubmissionAdmin)
 admin.site.register(Ticket, TicketAdmin)
 admin.site.register(Tag, TagAdmin)

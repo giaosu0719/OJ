@@ -2,6 +2,7 @@ from operator import attrgetter
 
 from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.forms import ModelForm
 from django.urls import reverse_lazy
@@ -44,6 +45,25 @@ class ProblemForm(ModelForm):
             label=_('Storage backend'),
             help_text=_('Storage backend identifier from config. Leave blank to use the default.'),
         )
+
+    def clean(self):
+        from judge.remote_judge.registry import get_remote_judge
+
+        cleaned_data = super(ProblemForm, self).clean()
+        remote_judge = cleaned_data.get('remote_judge', '')
+        remote_code = (cleaned_data.get('remote_code') or '').strip()
+        if remote_judge and not remote_code:
+            self.add_error('remote_code', _('Enter the remote problem code.'))
+        elif remote_code and not remote_judge:
+            self.add_error('remote_judge', _('Choose the remote judge for this code.'))
+        elif remote_judge:
+            try:
+                cleaned_data['remote_code'] = get_remote_judge(remote_judge).parse_code(remote_code)
+            except ValidationError as e:
+                self.add_error('remote_code', e)
+        else:
+            cleaned_data['remote_code'] = ''
+        return cleaned_data
 
     class Meta:
         widgets = {
@@ -150,6 +170,7 @@ class ProblemAdmin(AdminFastPaginationMixin, NoBatchDeleteMixin, VersionAdmin):
         (_('Language'), {'fields': ('allowed_languages',)}),
         (_('Justice'), {'fields': ('banned_users',)}),
         (_('Storage'), {'fields': ('storage',)}),
+        (_('Remote judge'), {'fields': ('remote_judge', 'remote_code')}),
         (_('History'), {'fields': ('change_message',)}),
     )
     list_display = ['code', 'name', 'show_authors', 'points', 'is_public', 'show_public']

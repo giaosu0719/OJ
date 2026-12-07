@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import os
 import re
 from datetime import timedelta
@@ -12,7 +13,7 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 from django.db import transaction
 from django.db.models import BooleanField, Case, Prefetch, Q, When
 from django.db.utils import ProgrammingError
-from django.http import Http404, HttpResponse, HttpResponseForbidden, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseForbidden, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import get_template
 from django.urls import reverse
@@ -30,7 +31,9 @@ from judge.comments import CommentedDetailView
 from judge.forms import LanguageLimitFormSet, ProblemCloneForm, ProblemEditForm, ProblemEditTypeGroupForm, \
     ProblemImportPolygonForm, ProblemImportPolygonStatementFormSet, ProblemSubmitForm, ProposeProblemSolutionFormSet
 from judge.models import Contest, ContestSubmission, Judge, Language, Problem, ProblemGroup, \
-    ProblemTranslation, ProblemType, RuntimeVersion, Solution, Submission, SubmissionSource
+    ProblemTranslation, ProblemType, Profile, RemoteAccount, RuntimeVersion, Solution, Submission, SubmissionSource
+from judge.remote_judge.constants import REMOTE_LANGUAGE_KEY, WINDOW
+from judge.remote_judge.registry import get_remote_judge
 from judge.template_context import misc_config
 from judge.utils.codeforces_polygon import ImportPolygonError, PolygonImporter
 from judge.utils.infinite_paginator import InfinitePaginationMixin
@@ -516,6 +519,20 @@ class ProblemDetail(ProblemMixin, LoginRequiredMixin, ProblemClarificationsMixin
             context.update(submit_context)
             context['no_judges'] = not context['form'].fields['language'].queryset if context.get('form') else True
 
+        if self.object.is_remote:
+            site = get_remote_judge(self.object.remote_judge)
+            context['remote_site'] = site
+            if authed:
+                context['remote_account'] = RemoteAccount.objects.filter(
+                    user=user.profile, judge=self.object.remote_judge,
+                ).first()
+                last_click = Submission.objects.filter(
+                    user=user.profile, problem=self.object, language__key=REMOTE_LANGUAGE_KEY,
+                ).order_by('-date').values_list('date', flat=True).first()
+                context['remote_cooldown'] = 0 if last_click is None else max(0, int(math.ceil(
+                    (WINDOW - (timezone.now() - last_click)).total_seconds()),
+                ))
+
         return context
 
     def post(self, request, *args, **kwargs):
@@ -878,6 +895,10 @@ class ProblemSubmit(LoginRequiredMixin, ProblemMixin, TitleMixin, ProblemSubmitM
             )
 
     def dispatch(self, request, *args, **kwargs):
+        # Remote problems are submitted on the remote site (see ProblemRemoteSubmit).
+        if Problem.objects.filter(code=kwargs.get('problem')).values_list('remote_judge', flat=True).first():
+            return HttpResponseRedirect(reverse('problem_detail', args=[kwargs['problem']]))
+
         submission_id = kwargs.get('submission')
         if submission_id is not None:
             self.old_submission = get_object_or_404(
@@ -892,6 +913,73 @@ class ProblemSubmit(LoginRequiredMixin, ProblemMixin, TitleMixin, ProblemSubmitM
             self.old_submission = None
 
         return super().dispatch(request, *args, **kwargs)
+
+
+class ProblemRemoteSubmit(LoginRequiredMixin, ProblemMixin, ProblemSubmitMixin, SingleObjectMixin, View):
+    """Records a click on "Submit on <remote site>" (PLAN_v1 §9.2)."""
+
+    http_method_names = ['post', 'options']
+
+    def post(self, request, *args, **kwargs):
+        from judge.remote_judge.service import create_click
+
+        self.object = self.get_object()
+        problem = self.object
+        if not problem.is_remote:
+            raise Http404()
+        site = get_remote_judge(problem.remote_judge)
+        profile = request.profile
+
+        if not request.user.is_superuser and problem.banned_users.filter(id=profile.id).exists():
+            return JsonResponse({'error': _('You have been declared persona non grata for this problem. '
+                                            'You are permanently barred from submitting to this problem.')},
+                                status=403)
+
+        if not RemoteAccount.objects.filter(user=profile, judge=problem.remote_judge,
+                                            verified_at__isnull=False).exists():
+            return JsonResponse({'error': _('Link and verify your %s account first.') % site.name}, status=403)
+
+        # Must check for zero and not None. None means infinite submissions remaining.
+        if self.remaining_submission_count == 0:
+            return JsonResponse({'error': _('You have exceeded the submission limit for this problem.')}, status=403)
+
+        if (
+            not request.user.has_perm('judge.spam_submission') and
+            Submission.objects.filter(user=profile, rejudged_date__isnull=True)
+                              .exclude(status__in=['D', 'IE', 'CE', 'AB']).count() >= settings.DMOJ_SUBMISSION_LIMIT
+        ):
+            return JsonResponse({'error': _('You submitted too many submissions.')}, status=429)
+
+        with transaction.atomic():
+            Profile.objects.select_for_update().get(id=profile.id)
+            now = timezone.now()
+            last = Submission.objects.filter(
+                user=profile, problem=problem, language__key=REMOTE_LANGUAGE_KEY, date__gt=now - WINDOW,
+            ).order_by('-date').first()
+            if last is not None:
+                retry_after = int(math.ceil((last.date + WINDOW - now).total_seconds()))
+                return JsonResponse({
+                    'error': _('Please wait %d seconds before submitting again.') % retry_after,
+                    'retry_after': retry_after,
+                }, status=429)
+
+            contest_problem = self.contest_problem
+            submission = create_click(
+                profile, problem,
+                contest_problem=contest_problem,
+                participation=profile.current_contest if contest_problem is not None else None,
+            )
+
+        # In contest mode, we should log the ip
+        if settings.VNOJ_OFFICIAL_CONTEST_MODE:
+            user_submit_ip_logger.info(
+                '%s,%s,%s',
+                request.user.username,
+                request.META['REMOTE_ADDR'],
+                problem.code,
+            )
+
+        return JsonResponse({'submission_url': reverse('submission_status', args=(submission.id,))})
 
 
 class ProblemClone(ProblemMixin, PermissionRequiredMixin, TitleMixin, SingleObjectFormView):
