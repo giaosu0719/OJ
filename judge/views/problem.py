@@ -33,7 +33,7 @@ from judge.forms import LanguageLimitFormSet, ProblemCloneForm, ProblemEditForm,
 from judge.models import Contest, ContestSubmission, Judge, Language, Problem, ProblemGroup, \
     ProblemTranslation, ProblemType, Profile, RemoteAccount, RuntimeVersion, Solution, Submission, SubmissionSource
 from judge.remote_judge.constants import REMOTE_LANGUAGE_KEY, WINDOW
-from judge.remote_judge.registry import get_remote_judge
+from judge.remote_judge.registry import get_remote_judge, is_paused as is_remote_judge_paused
 from judge.template_context import misc_config
 from judge.utils.codeforces_polygon import ImportPolygonError, PolygonImporter
 from judge.utils.infinite_paginator import InfinitePaginationMixin
@@ -522,6 +522,7 @@ class ProblemDetail(ProblemMixin, LoginRequiredMixin, ProblemClarificationsMixin
         if self.object.is_remote:
             site = get_remote_judge(self.object.remote_judge)
             context['remote_site'] = site
+            context['remote_paused'] = is_remote_judge_paused(self.object.remote_judge)
             if authed:
                 context['remote_account'] = RemoteAccount.objects.filter(
                     user=user.profile, judge=self.object.remote_judge,
@@ -930,6 +931,10 @@ class ProblemRemoteSubmit(LoginRequiredMixin, ProblemMixin, ProblemSubmitMixin, 
         site = get_remote_judge(problem.remote_judge)
         profile = request.profile
 
+        if is_remote_judge_paused(problem.remote_judge):
+            return JsonResponse({'error': _('Submitting to %s is paused for now. Please try again later.') % site.name},
+                                status=503)
+
         if not request.user.is_superuser and problem.banned_users.filter(id=profile.id).exists():
             return JsonResponse({'error': _('You have been declared persona non grata for this problem. '
                                             'You are permanently barred from submitting to this problem.')},
@@ -943,15 +948,17 @@ class ProblemRemoteSubmit(LoginRequiredMixin, ProblemMixin, ProblemSubmitMixin, 
         if self.remaining_submission_count == 0:
             return JsonResponse({'error': _('You have exceeded the submission limit for this problem.')}, status=403)
 
-        if (
-            not request.user.has_perm('judge.spam_submission') and
-            Submission.objects.filter(user=profile, rejudged_date__isnull=True)
-                              .exclude(status__in=['D', 'IE', 'CE', 'AB']).count() >= settings.DMOJ_SUBMISSION_LIMIT
-        ):
-            return JsonResponse({'error': _('You submitted too many submissions.')}, status=429)
-
         with transaction.atomic():
+            # Serialise this user's clicks, so concurrent clicks cannot both pass the checks below.
             Profile.objects.select_for_update().get(id=profile.id)
+
+            if (
+                not request.user.has_perm('judge.spam_submission') and
+                Submission.objects.filter(user=profile, rejudged_date__isnull=True)
+                                  .exclude(status__in=['D', 'IE', 'CE', 'AB']).count() >= settings.DMOJ_SUBMISSION_LIMIT
+            ):
+                return JsonResponse({'error': _('You submitted too many submissions.')}, status=429)
+
             now = timezone.now()
             last = Submission.objects.filter(
                 user=profile, problem=problem, language__key=REMOTE_LANGUAGE_KEY, date__gt=now - WINDOW,

@@ -83,15 +83,39 @@ class RemoteJudge:
         """Current rating of `handle`. Raises FetchError (or ValueError on a page it cannot read)."""
         raise NotImplementedError
 
-    def fetch_ratings(self, handles: Iterable[str], wait: float = 2.0) -> Dict[str, RemoteRating]:
-        """Current ratings keyed by the handles as given. Handles that could not be read are left out."""
+    def fetch_ratings(self, handles: Iterable[str], wait: float = 2.0,
+                      deadline: Optional[float] = None) -> Dict[str, RemoteRating]:
+        """Current ratings keyed by the handles as given. Handles that could not be read are left out.
+
+        Stops early once `time.monotonic()` passes `deadline`, or when the site is cooling down.
+        """
         ratings = {}
         for handle in handles:
+            if (deadline is not None and time.monotonic() >= deadline) or self.is_cooling_down():
+                break
             try:
-                ratings[handle] = self.fetch_rating(handle, wait=wait)
-            except (FetchError, ValueError):
+                ratings[handle] = self.guarded(self.fetch_rating, handle, wait=wait)
+            except FetchError:
                 logger.info('%s: rating of %s not read', self.key, handle, exc_info=True)
         return ratings
+
+    def fetch_checked(self, handle: str, codes: Iterable[str], since: datetime,
+                      wait: float = 2.0) -> List[RemoteResult]:
+        """`fetch`, with any response we cannot read turned into a FetchError (see `guarded`)."""
+        return self.guarded(self.fetch, handle, codes, since=since, wait=wait)
+
+    def guarded(self, func, *args, **kwargs):
+        """Call a reader of this site. A response it cannot read (a changed page or API, an error page sent with
+        status 200) is logged, puts the site into cooldown like an HTTP error, and is raised as FetchError, so
+        callers treat it as an unreachable site instead of as \"no submissions\"."""
+        try:
+            return func(*args, **kwargs)
+        except FetchError:
+            raise
+        except Exception as e:
+            logger.exception('%s: unreadable response', self.key)
+            self.enter_cooldown('unreadable response: %r' % e)
+            raise FetchError('%s: unreadable response: %r' % (self.key, e)) from e
 
     # --- HTTP with per-site throttling and cooldown -------------------------------------------------
 
@@ -119,7 +143,9 @@ class RemoteJudge:
 
     def acquire_slot(self, wait):
         deadline = time.monotonic() + wait
-        timeout = max(1, math.ceil(self.min_interval))
+        # Cache expiry has one-second granularity (memcached may expire a key up to a second early), so hold the slot
+        # one second longer than the interval to never exceed the site's rate limit.
+        timeout = math.ceil(self.min_interval) + 1
         while True:
             if cache.add(self._slot_key, 1, timeout=timeout):
                 return True

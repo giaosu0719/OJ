@@ -76,7 +76,10 @@ class VNOJ(RemoteJudge):
         return self._parse_rating(response.text)
 
     def _parse_rating(self, text):
-        found = lxml.html.fromstring(text).xpath(RATING)
+        doc = lxml.html.fromstring(text)
+        if not doc.xpath('//*[%s]' % _cls('user-sidebar')):
+            raise FetchError('vnoj: not a profile page')
+        found = doc.xpath(RATING)
         if not found:
             return UNRATED
         node = found[0]
@@ -99,6 +102,9 @@ class VNOJ(RemoteJudge):
 
     def _parse_page(self, text, code):
         doc = lxml.html.fromstring(text)
+        # Present even when the list is empty; a page without it (maintenance, challenge) must not read as "none".
+        if not doc.xpath('//*[@id="submissions-table"]'):
+            raise FetchError('vnoj: no submissions table on the page')
         results = []
         for row in doc.xpath(ROWS):
             result = self._parse_row(row, code)

@@ -20,6 +20,8 @@ from judge.utils.grading import finalize_graded_submission
 logger = logging.getLogger('judge.remote_judge')
 
 TICK_LOCK_KEY = 'remote_judge:tick'
+# Longer than the worst tick (time budget plus one slow request), so two ticks never overlap.
+TICK_LOCK_TIMEOUT = 120
 TICK_BATCH = 200
 FETCH_WAIT = 2
 # Fetches look this far before the earliest window of a group, so a submission made just before the click is seen.
@@ -56,13 +58,19 @@ def create_click(profile, problem, contest_problem=None, participation=None):
         deadline=None,
     )
 
-    transaction.on_commit(lambda: judgeapi._post_update_submission(submission))
+    on_commit(lambda: judgeapi._post_update_submission(submission))
     return submission
+
+
+def on_commit(func):
+    """Run `func` after the current transaction commits. Errors (e.g. the event daemon being down) are logged and do
+    not fail the caller: the database work they follow is already committed."""
+    transaction.on_commit(func, robust=True)
 
 
 def tick(now=None, time_budget=8.0):
     """Process every due RemoteSubmission. Called every few seconds by Celery beat."""
-    if not cache.add(TICK_LOCK_KEY, 1, timeout=60):
+    if not cache.add(TICK_LOCK_KEY, 1, timeout=TICK_LOCK_TIMEOUT):
         return
     try:
         _run_tick(now if now is not None else timezone.now(), time_budget)
@@ -72,8 +80,9 @@ def tick(now=None, time_budget=8.0):
 
 def _run_tick(now, time_budget):
     started = time.monotonic()
-    rows = RemoteSubmission.objects.filter(next_check_at__lte=now).select_related('submission__problem') \
-        .order_by('next_check_at')[:TICK_BATCH]
+    # Rows of paused sites wait untouched; once resumed they are handled as usual (late, but correctly).
+    rows = RemoteSubmission.objects.filter(next_check_at__lte=now).exclude(judge__in=registry.paused_judges()) \
+        .select_related('submission__problem').order_by('next_check_at')[:TICK_BATCH]
 
     groups = OrderedDict()
     for row in rows:
@@ -94,7 +103,7 @@ def _process_group(judge_key, group, now):
     codes = {row.remote_code for row in group}
 
     try:
-        results = site.fetch(handle, codes, since, wait=FETCH_WAIT)
+        results = site.fetch_checked(handle, codes, since, wait=FETCH_WAIT)
     except FetchError:
         logger.warning('%s: fetch for %s failed', judge_key, handle, exc_info=True)
         results = None
@@ -113,6 +122,11 @@ def _process_group(judge_key, group, now):
             # Another row claimed this remote id in the meantime: treat as not found for this tick.
             RemoteSubmission.objects.filter(pk=row.pk).update(next_check_at=now + RETRY)
             outcome, matched_id = 'conflict', None
+        except Exception:
+            # A bug must not stop the other rows, nor make this row due again on every tick.
+            logger.exception('%s: processing row %s failed', judge_key, row.pk)
+            RemoteSubmission.objects.filter(pk=row.pk).update(next_check_at=now + RETRY)
+            outcome, matched_id = 'error', None
         if matched_id is not None:
             claimed.add(matched_id)
         outcomes[outcome] += 1
@@ -196,11 +210,11 @@ def _apply(row, decision, now):
 
 
 def _post_on_commit(channel, message):
-    transaction.on_commit(lambda: event.post(channel, message))
+    on_commit(lambda: event.post(channel, message))
 
 
 def _update_on_commit(submission, done=False):
-    transaction.on_commit(lambda: judgeapi._post_update_submission(submission, done=done))
+    on_commit(lambda: judgeapi._post_update_submission(submission, done=done))
 
 
 def _mirror_judging(submission):
@@ -239,7 +253,7 @@ def _mirror_done(submission, result, now):
     def finalize():
         finalize_graded_submission(submission, consumed_credit=None)
         judgeapi._post_update_submission(submission, done=True)
-    transaction.on_commit(finalize)
+    on_commit(finalize)
 
 
 def _mirror_stale(submission, reason):
@@ -277,6 +291,6 @@ def recheck(rows):
             submission.result = None
             submission.error = None
             submission.save(update_fields=['status', 'result', 'error'])
-            transaction.on_commit(lambda submission=submission: judgeapi._post_update_submission(submission))
+            on_commit(lambda submission=submission: judgeapi._post_update_submission(submission))
             count += 1
     return count

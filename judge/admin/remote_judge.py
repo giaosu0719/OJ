@@ -2,6 +2,7 @@ from django.contrib import admin, messages
 from django.utils.translation import gettext, gettext_lazy as _, ngettext
 
 from judge.remote_judge.constants import STALE
+from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES, get_remote_judge, is_paused
 
 
 class VerifiedListFilter(admin.SimpleListFilter):
@@ -24,6 +25,15 @@ class RemoteAccountAdmin(admin.ModelAdmin):
     search_fields = ('handle', 'user__user__username')
 
 
+def warn_about_sites(request):
+    for key, name in REMOTE_JUDGE_CHOICES:
+        if is_paused(key):
+            messages.warning(request, gettext('%s is paused (REMOTE_JUDGE_PAUSED): no requests are sent to it.') % name)
+        elif get_remote_judge(key).is_cooling_down():
+            messages.warning(request, gettext('%s is not answering properly; requests to it are paused for a few '
+                                              'minutes. See the Celery worker log.') % name)
+
+
 class RemoteSubmissionAdmin(admin.ModelAdmin):
     list_display = ('submission', 'judge', 'handle', 'remote_code', 'state', 'stale_reason', 'next_check_at')
     list_filter = ('judge', 'state', 'stale_reason', 'submission__contest_object')
@@ -32,6 +42,10 @@ class RemoteSubmissionAdmin(admin.ModelAdmin):
     date_hierarchy = 'submission__date'
     actions = ['recheck']
     actions_on_bottom = actions_on_top = True
+
+    def changelist_view(self, request, extra_context=None):
+        warn_about_sites(request)
+        return super().changelist_view(request, extra_context)
 
     def get_readonly_fields(self, request, obj=None):
         return [field.name for field in self.model._meta.fields]

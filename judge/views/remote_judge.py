@@ -14,7 +14,7 @@ from django.utils.translation import gettext as _
 from judge.models import RemoteAccount
 from judge.remote_judge.base import FetchError
 from judge.remote_judge.constants import VERIFY_WINDOW
-from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES
+from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES, is_paused
 from judge.tasks import remote_judge_refresh_ratings
 
 VERIFY_THROTTLE_SECONDS = 30
@@ -84,7 +84,7 @@ def _verify(request, profile, judge):
         return
 
     try:
-        results = site.fetch(account.handle, [account.verify_code], since=started, wait=5)
+        results = site.fetch_checked(account.handle, [account.verify_code], since=started, wait=5)
     except FetchError:
         messages.error(request, _('%s is not reachable right now, try again later.') % site.name)
         return
@@ -110,7 +110,7 @@ def _verify(request, profile, judge):
     account.rating_checked_at = None
     account.save(update_fields=['handle', 'verified_at', 'rating', 'rating_class', 'rating_checked_at'])
     # Show the rating on the profile without waiting for the hourly refresh.
-    transaction.on_commit(remote_judge_refresh_ratings.delay)
+    transaction.on_commit(remote_judge_refresh_ratings.delay, robust=True)
     messages.success(request, _('%s account verified.') % site.name)
 
 
@@ -127,6 +127,8 @@ def remote_accounts(request):
         action = request.POST.get('action', '')
         if judge not in dict(REMOTE_JUDGE_CHOICES):
             messages.error(request, _('Unknown remote judge.'))
+        elif is_paused(judge) and action != 'unlink':
+            messages.error(request, _('%s is paused for now. Please try again later.') % _site(judge).name)
         elif action == 'start':
             _start(request, profile, judge)
         elif action == 'verify':

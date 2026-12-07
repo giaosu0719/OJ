@@ -303,6 +303,8 @@ REMOTE_JUDGE_WINDOW = 60
 REMOTE_JUDGE_SKEW = 5
 # Seconds a user has to submit the compile error that proves they own a handle.
 REMOTE_JUDGE_VERIFY_WINDOW = 300
+# Emergency switch: remote judges listed here get no requests at all, e.g. ['vnoj']. Restart uwsgi and Celery.
+REMOTE_JUDGE_PAUSED = []
 
 # Whether to allow users to view source code: 'all' | 'all-solved' | 'only-own'
 DMOJ_SUBMISSION_SOURCE_VISIBILITY = 'all-solved'

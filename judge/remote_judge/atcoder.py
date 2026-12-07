@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 
-from judge.remote_judge.base import RemoteJudge, RemoteRating, RemoteResult, UNRATED
+from judge.remote_judge.base import FetchError, RemoteJudge, RemoteRating, RemoteResult, UNRATED
 from judge.remote_judge.constants import DONE
 
 CODE_RE = re.compile(r'([a-z0-9_-]+)/([a-z0-9_-]+)')
@@ -62,7 +62,10 @@ class AtCoder(RemoteJudge):
         response = self.http_get(
             'https://atcoder.jp/users/%s/history/json' % quote(handle), wait=wait, ok_statuses=(200,),
         )
-        rated = [item for item in response.json() if item.get('IsRated')]
+        history = response.json()
+        if not isinstance(history, list):
+            raise FetchError('atcoder: unexpected history %r' % (history,))
+        rated = [item for item in history if item.get('IsRated')]
         if not rated:
             return UNRATED
         rating = int(rated[-1]['NewRating'])
@@ -79,8 +82,11 @@ class AtCoder(RemoteJudge):
             wait=wait,
             ok_statuses=(200,),
         )
+        items = response.json()
+        if not isinstance(items, list):
+            raise FetchError('atcoder: unexpected response %r' % (items,))
         results = []
-        for item in response.json():
+        for item in items:
             for code in by_task.get(item['problem_id'], []):
                 results.append(self._result(item, code))
         return results

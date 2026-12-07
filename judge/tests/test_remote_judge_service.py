@@ -11,11 +11,11 @@ from judge.models.remote_judge import RemoteAccount, RemoteSubmission
 from judge.models.tests.util import CommonDataMixin, create_contest, create_contest_participation, \
     create_contest_problem, create_problem, create_user
 from judge.remote_judge import service
-from judge.remote_judge.base import FetchError, RemoteResult
+from judge.remote_judge.base import FetchError, RemoteJudge, RemoteResult
 from judge.remote_judge.constants import DONE, JUDGING, QUEUED, SEARCHING, STALE
 
 
-class FakeSite:
+class FakeSite(RemoteJudge):
     key = 'codeforces'
     name = 'Codeforces'
     min_interval = 2.0

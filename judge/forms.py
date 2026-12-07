@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _, ngettext_lazy
 from judge.models import BlogPost, Contest, ContestAnnouncement, ContestParticipation, ContestProblem, Language, \
     LanguageLimit, Organization, OrganizationProblemTag, Problem, Profile, Solution, Submission, Tag, \
     WebAuthnCredential
+from judge.remote_judge.constants import REMOTE_LANGUAGE_KEY
 from judge.utils.subscription import newsletter_id
 from judge.widgets import AceWidget, HeavySelect2MultipleWidget, HeavySelect2Widget, MartorWidget, \
     Select2MultipleWidget, Select2Widget
@@ -98,6 +99,9 @@ class ProfileForm(ModelForm):
     def __init__(self, *args, **kwargs):
         user = kwargs.pop('user', None)
         super(ProfileForm, self).__init__(*args, **kwargs)
+
+        # Remote-judge submissions use the internal REMOTE language; it is never a language to submit in.
+        self.fields['language'].queryset = Language.objects.exclude(key=REMOTE_LANGUAGE_KEY)
 
         self.fields['display_badge'].required = False
         self.fields['display_badge'].queryset = self.instance.badges.all()

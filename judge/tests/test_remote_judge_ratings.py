@@ -48,6 +48,9 @@ VNOJ_UNRATED_PROFILE = """<html><body><div class="user-sidebar">
 
 
 class CodeforcesRatingTest(SimpleTestCase):
+    def setUp(self):
+        cache.delete(Codeforces()._cooldown_key)
+
     def test_batch_maps_ranks_to_our_classes(self):
         payload = {'status': 'OK', 'result': [
             cf_user('Alice', 1650, 'expert'), cf_user('bob', 2450, 'grandmaster'), cf_user('carol'),

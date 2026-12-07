@@ -245,6 +245,9 @@
         {% set can_submit = submissions_left is none or submissions_left > 0 %}
         {% if not request.user.is_authenticated %}
             <a href="{{ url('auth_login') }}" class="unselectable button full">{{ _('Log in to submit') }}</a>
+        {% elif remote_paused %}
+            <a class="unselectable button full disabled">{{ _('Submit on') }} {{ site_name }}</a>
+            <div class="submissions-left">{{ _('Submitting to %(site)s is paused for now.', site=site_name) }}</div>
         {% elif remote_account and remote_account.is_verified and can_submit %}
             <a href="{{ remote_site.submit_url(problem.remote_code) }}" target="_blank" rel="noopener"
                class="unselectable button full remote-submit"

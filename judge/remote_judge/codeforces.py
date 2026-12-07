@@ -85,7 +85,7 @@ class Codeforces(RemoteJudge):
             raise FetchError('codeforces: rating of %s not read' % handle)
         return ratings[handle]
 
-    def fetch_ratings(self, handles, wait=2.0):
+    def fetch_ratings(self, handles, wait=2.0, deadline=None):
         """One user.info call per batch. A handle that no longer exists fails the whole call and is named in the
         error, so it is dropped and the call repeated."""
         handles = list(handles)
@@ -93,8 +93,10 @@ class Codeforces(RemoteJudge):
         for start in range(0, len(handles), RATINGS_BATCH):
             batch = handles[start:start + RATINGS_BATCH]
             while batch:
+                if self.is_cooling_down():
+                    return ratings
                 try:
-                    ratings.update(self._fetch_ratings(batch, wait))
+                    ratings.update(self.guarded(self._fetch_ratings, batch, wait))
                     break
                 except FetchError as e:
                     missing = NOT_FOUND_RE.search(str(e))
