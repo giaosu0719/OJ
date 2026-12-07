@@ -343,6 +343,31 @@ class HttpGetTest(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(cache.get(self.judge._level_key))
 
+    def test_no_proxy_by_default(self):
+        with mock.patch('judge.remote_judge.base.requests.get', return_value=FakeResponse()) as get:
+            self.judge.http_get('https://example.invalid/a', wait=0)
+        self.assertIsNone(get.call_args.kwargs['proxies'])
+
+    def test_proxy_only_for_the_configured_site(self):
+        proxy = 'http://100.64.0.1:8888'
+        with self.settings(REMOTE_JUDGE_PROXIES={self.judge.key: proxy, 'other': 'http://other:1'}), \
+                mock.patch('judge.remote_judge.base.requests.get', return_value=FakeResponse()) as get:
+            self.judge.http_get('https://example.invalid/a', wait=0)
+        self.assertEqual(get.call_args.kwargs['proxies'], {'http': proxy, 'https': proxy})
+
+        self.expire_site()
+        with self.settings(REMOTE_JUDGE_PROXIES={'other': 'http://other:1'}), \
+                mock.patch('judge.remote_judge.base.requests.get', return_value=FakeResponse()) as get:
+            self.judge.http_get('https://example.invalid/a', wait=0)
+        self.assertIsNone(get.call_args.kwargs['proxies'])
+
+    def test_proxy_down_enters_cooldown(self):
+        with self.settings(REMOTE_JUDGE_PROXIES={self.judge.key: 'http://100.64.0.1:8888'}), \
+                mock.patch('judge.remote_judge.base.requests.get', side_effect=requests.exceptions.ProxyError()):
+            with self.assertRaises(FetchError):
+                self.judge.http_get('https://example.invalid/a', wait=0)
+        self.assertTrue(self.judge.is_cooling_down())
+
     def test_timeout_enters_cooldown(self):
         with mock.patch('judge.remote_judge.base.requests.get', side_effect=requests.Timeout()):
             with self.assertRaises(FetchError):

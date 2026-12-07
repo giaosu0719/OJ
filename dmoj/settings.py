@@ -305,6 +305,9 @@ REMOTE_JUDGE_SKEW = 5
 REMOTE_JUDGE_VERIFY_WINDOW = 300
 # Emergency switch: remote judges listed here get no requests at all, e.g. ['vnoj']. Restart uwsgi and Celery.
 REMOTE_JUDGE_PAUSED = []
+# Per-site HTTP proxy for remote-judge requests, e.g. {'vnoj': 'http://100.x.y.z:8888'}. Other sites and the rest of the
+# site are unaffected. A proxy that is down counts as the site being unreachable (cooldown).
+REMOTE_JUDGE_PROXIES = {}
 
 # Whether to allow users to view source code: 'all' | 'all-solved' | 'only-own'
 DMOJ_SUBMISSION_SOURCE_VISIBILITY = 'all-solved'

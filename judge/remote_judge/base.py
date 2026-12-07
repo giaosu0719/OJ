@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Dict, Iterable, List, Optional
 
 import requests
+from django.conf import settings
 from django.core.cache import cache
 
 logger = logging.getLogger('judge.remote_judge')
@@ -167,8 +168,11 @@ class RemoteJudge:
         all_headers = {'User-Agent': USER_AGENT}
         if headers:
             all_headers.update(headers)
+        # Optional per-site proxy (settings.REMOTE_JUDGE_PROXIES), e.g. when a site blocks the server's own address.
+        proxy = getattr(settings, 'REMOTE_JUDGE_PROXIES', {}).get(self.key)
+        proxies = {'http': proxy, 'https': proxy} if proxy else None
         try:
-            response = requests.get(url, params=params, headers=all_headers, timeout=(5, 15))
+            response = requests.get(url, params=params, headers=all_headers, timeout=(5, 15), proxies=proxies)
         except requests.RequestException as e:
             self.enter_cooldown(repr(e))
             raise FetchError('%s request failed: %r' % (self.key, e))
