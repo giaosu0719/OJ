@@ -219,9 +219,10 @@ class ProfileLinkedAccountsTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Linked accounts')
         self.assertContains(response, 'https://codeforces.com/profile/Alice_CF')
-        self.assertContains(response, '<span class="rate-expert">1650</span>', html=True)
+        self.assertContains(response, '<span class="remote-rating rate-expert">1650</span>', html=True)
+        self.assertContains(response, 'remote_judge/codeforces.png')
         self.assertContains(response, 'https://atcoder.jp/users/alice_at')
-        self.assertContains(response, 'unrated')
+        self.assertContains(response, 'remote_judge/atcoder.png')
         self.assertNotContains(response, 'alice_pending')
 
     def test_no_section_without_verified_accounts(self):

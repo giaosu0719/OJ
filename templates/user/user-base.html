@@ -13,9 +13,34 @@
             .atcoder-orange { color: #ff8000; }
             .atcoder-red { color: #ff0000; }
 
-            .remote-account a {
-                color: inherit;
+            .remote-account {
+                display: flex;
+                align-items: center;
+                gap: 0.4em;
+                margin: 0.3em 0;
+            }
+
+            .remote-account img {
+                width: 16px;
+                height: 16px;
+                flex: none;
+            }
+
+            .remote-account .remote-handle {
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
                 font-weight: bold;
+            }
+
+            .remote-account .remote-handle a {
+                color: inherit;
+            }
+
+            .remote-account .remote-rating {
+                flex: none;
+                margin-left: auto;
             }
         </style>
     {% endif %}
@@ -85,15 +110,17 @@
                 <br>
                 <div><b>{{ _('Linked accounts') }}</b></div>
                 {% for account in remote_accounts %}
+                    {% set site_name = account.site.name %}
                     {% set css_class = account.rating_class or 'rate-none' %}
                     <div class="remote-account">
-                        <b class="semibold">{{ account.site.name }}:</b>
-                        <span class="{{ css_class }}"><a href="{{ account.site.profile_url(account.handle) }}"
-                                target="_blank" rel="noopener noreferrer">{{ account.handle }}</a></span>
+                        <img src="{{ static('remote_judge/%s.png' % account.judge) }}" alt="{{ site_name }}"
+                             title="{{ site_name }}">
+                        <span class="remote-handle {{ css_class }}" title="{{ site_name }}: {{ account.handle }}">
+                            <a href="{{ account.site.profile_url(account.handle) }}" target="_blank"
+                               rel="noopener noreferrer">{{ account.handle }}</a>
+                        </span>
                         {% if account.rating is not none %}
-                            (<span class="{{ css_class }}">{{ account.rating }}</span>)
-                        {% elif account.rating_checked_at %}
-                            <span class="rate-none">({{ _('unrated') }})</span>
+                            <span class="remote-rating {{ css_class }}">{{ account.rating }}</span>
                         {% endif %}
                     </div>
                 {% endfor %}
