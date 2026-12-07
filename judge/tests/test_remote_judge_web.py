@@ -318,10 +318,10 @@ class RemoteProblemAndStatusPageTestCase(RemoteWebTestMixin, TestCase):
         )
         self.client.force_login(self.alice)
         response = self.client.get(reverse('submission_status', args=[submission.id]))
-        self.assertContains(response, 'rj-v-WA')
+        self.assertContains(response, 'sub-result WA')
         self.assertContains(response, 'Wrong Answer')
         self.assertContains(response, '0.031s')
-        self.assertContains(response, '#99')
+        self.assertContains(response, 'https://codeforces.com/contest/1234/submission/99')
 
     def test_status_page_has_abandoned_event_case(self):
         submission = self.make_remote(self.alice)
