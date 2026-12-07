@@ -1,9 +1,10 @@
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 
-from judge.remote_judge.base import FetchError, RemoteJudge, RemoteResult
+from judge.remote_judge.base import FetchError, RemoteJudge, RemoteRating, RemoteResult, UNRATED
 from judge.remote_judge.constants import DONE, JUDGING, QUEUED
 
 CODE_RE = re.compile(r'(\d+)([A-Z][0-9]?)')
@@ -28,6 +29,14 @@ VERDICTS = {
     'PARTIAL': 'PAC',
     'SKIPPED': 'AB',
 }
+
+# Codeforces ranks; our rate-* classes use the same names.
+RANKS = frozenset((
+    'newbie', 'pupil', 'specialist', 'expert', 'candidate master', 'master', 'international master',
+    'grandmaster', 'international grandmaster', 'legendary grandmaster',
+))
+RATINGS_BATCH = 100
+NOT_FOUND_RE = re.compile(r'User with handle (\S+) not found')
 
 
 def _split(code):
@@ -66,6 +75,60 @@ class Codeforces(RemoteJudge):
     def submit_url(self, code):
         contest_id, index = _split(code)
         return 'https://codeforces.com/%s/%d/submit/%s' % (_section(contest_id), contest_id, index)
+
+    def profile_url(self, handle):
+        return 'https://codeforces.com/profile/%s' % quote(handle)
+
+    def fetch_rating(self, handle, wait=2.0):
+        ratings = self.fetch_ratings([handle], wait=wait)
+        if handle not in ratings:
+            raise FetchError('codeforces: rating of %s not read' % handle)
+        return ratings[handle]
+
+    def fetch_ratings(self, handles, wait=2.0):
+        """One user.info call per batch. A handle that no longer exists fails the whole call and is named in the
+        error, so it is dropped and the call repeated."""
+        handles = list(handles)
+        ratings = {}
+        for start in range(0, len(handles), RATINGS_BATCH):
+            batch = handles[start:start + RATINGS_BATCH]
+            while batch:
+                try:
+                    ratings.update(self._fetch_ratings(batch, wait))
+                    break
+                except FetchError as e:
+                    missing = NOT_FOUND_RE.search(str(e))
+                    remaining = [handle for handle in batch
+                                 if not missing or handle.lower() != missing.group(1).lower()]
+                    if len(remaining) == len(batch):
+                        return ratings
+                    batch = remaining
+        return ratings
+
+    def _fetch_ratings(self, handles, wait):
+        response = self.http_get(
+            'https://codeforces.com/api/user.info',
+            params={'handles': ';'.join(handles)},
+            wait=wait,
+            ok_statuses=(200, 400),
+        )
+        data = response.json()
+        if data.get('status') != 'OK':
+            raise FetchError('codeforces: %s' % data.get('comment', 'unknown error'))
+        users = {user['handle'].lower(): user for user in data['result']}
+        ratings = {}
+        for handle in handles:
+            user = users.get(handle.lower())
+            if user is None:
+                continue
+            if user.get('rating') is None:
+                ratings[handle] = UNRATED
+            else:
+                rank = user.get('rank', '')
+                ratings[handle] = RemoteRating(
+                    int(user['rating']), 'rate-' + rank.replace(' ', '-') if rank in RANKS else 'rate-none',
+                )
+        return ratings
 
     def fetch(self, handle, codes, since, wait=2.0):
         wanted = {_split(code) for code in codes}

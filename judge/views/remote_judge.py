@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -14,6 +15,7 @@ from judge.models import RemoteAccount
 from judge.remote_judge.base import FetchError
 from judge.remote_judge.constants import VERIFY_WINDOW
 from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES
+from judge.tasks import remote_judge_refresh_ratings
 
 VERIFY_THROTTLE_SECONDS = 30
 HANDLE_MAX_LENGTH = 100
@@ -103,7 +105,12 @@ def _verify(request, profile, judge):
 
     account.handle = success.handle
     account.verified_at = now
-    account.save(update_fields=['handle', 'verified_at'])
+    account.rating = None
+    account.rating_class = ''
+    account.rating_checked_at = None
+    account.save(update_fields=['handle', 'verified_at', 'rating', 'rating_class', 'rating_checked_at'])
+    # Show the rating on the profile without waiting for the hourly refresh.
+    transaction.on_commit(remote_judge_refresh_ratings.delay)
     messages.success(request, _('%s account verified.') % site.name)
 
 

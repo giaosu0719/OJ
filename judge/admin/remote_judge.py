@@ -18,7 +18,7 @@ class VerifiedListFilter(admin.SimpleListFilter):
 
 
 class RemoteAccountAdmin(admin.ModelAdmin):
-    list_display = ('user', 'judge', 'handle', 'verified_at')
+    list_display = ('user', 'judge', 'handle', 'verified_at', 'rating', 'rating_checked_at')
     list_filter = ('judge', VerifiedListFilter)
     list_select_related = ('user__user',)
     search_fields = ('handle', 'user__user__username')

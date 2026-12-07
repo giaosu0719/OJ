@@ -3,7 +3,7 @@ import math
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 import requests
 from django.core.cache import cache
@@ -29,6 +29,15 @@ class RemoteResult:
     memory: Optional[float]     # KB
     language: str
     url: str
+
+
+@dataclass(frozen=True)
+class RemoteRating:
+    rating: Optional[int]       # None when the handle is unrated
+    css_class: str              # colour class used on our pages, e.g. rate-expert
+
+
+UNRATED = RemoteRating(None, 'rate-none')
 
 
 class FetchError(Exception):
@@ -66,6 +75,23 @@ class RemoteJudge:
         May return extra items; callers filter. Raises FetchError.
         """
         raise NotImplementedError
+
+    def profile_url(self, handle: str) -> str:
+        raise NotImplementedError
+
+    def fetch_rating(self, handle: str, wait: float = 2.0) -> RemoteRating:
+        """Current rating of `handle`. Raises FetchError (or ValueError on a page it cannot read)."""
+        raise NotImplementedError
+
+    def fetch_ratings(self, handles: Iterable[str], wait: float = 2.0) -> Dict[str, RemoteRating]:
+        """Current ratings keyed by the handles as given. Handles that could not be read are left out."""
+        ratings = {}
+        for handle in handles:
+            try:
+                ratings[handle] = self.fetch_rating(handle, wait=wait)
+            except (FetchError, ValueError):
+                logger.info('%s: rating of %s not read', self.key, handle, exc_info=True)
+        return ratings
 
     # --- HTTP with per-site throttling and cooldown -------------------------------------------------
 

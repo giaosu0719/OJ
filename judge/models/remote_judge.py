@@ -15,6 +15,9 @@ class RemoteAccount(models.Model):
     verified_at = models.DateTimeField(verbose_name=_('verified at'), null=True, blank=True)
     verify_started_at = models.DateTimeField(verbose_name=_('verification started at'), null=True, blank=True)
     verify_code = models.CharField(max_length=64, verbose_name=_('verification problem'), blank=True)
+    rating = models.IntegerField(verbose_name=_('rating'), null=True, blank=True)
+    rating_class = models.CharField(max_length=40, verbose_name=_('rating colour class'), blank=True)
+    rating_checked_at = models.DateTimeField(verbose_name=_('rating checked at'), null=True, blank=True)
 
     class Meta:
         unique_together = ('user', 'judge')
@@ -27,6 +30,10 @@ class RemoteAccount(models.Model):
 
     def __str__(self):
         return '%s: %s@%s' % (self.user, self.handle, self.judge)
+
+    @property
+    def site(self):
+        return get_remote_judge(self.judge)
 
 
 class RemoteSubmission(models.Model):

@@ -1,9 +1,11 @@
 import re
+from bisect import bisect
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 
-from judge.remote_judge.base import RemoteJudge, RemoteResult
+from judge.remote_judge.base import RemoteJudge, RemoteRating, RemoteResult, UNRATED
 from judge.remote_judge.constants import DONE
 
 CODE_RE = re.compile(r'([a-z0-9_-]+)/([a-z0-9_-]+)')
@@ -18,6 +20,14 @@ RESULTS = {
     'OLE': 'OLE',
     'QLE': 'WA',
 }
+
+# AtCoder's rating colours: below 400 gray, then brown, green, ... from 2800 red.
+COLOR_BOUNDS = [400, 800, 1200, 1600, 2000, 2400, 2800]
+COLORS = ['gray', 'brown', 'green', 'cyan', 'blue', 'yellow', 'orange', 'red']
+
+
+def rating_class(rating):
+    return 'atcoder-%s' % COLORS[bisect(COLOR_BOUNDS, rating)]
 
 
 class AtCoder(RemoteJudge):
@@ -43,6 +53,20 @@ class AtCoder(RemoteJudge):
     def submit_url(self, code):
         contest, task = code.split('/')
         return 'https://atcoder.jp/contests/%s/submit?taskScreenName=%s' % (contest, task)
+
+    def profile_url(self, handle):
+        return 'https://atcoder.jp/users/%s' % quote(handle)
+
+    def fetch_rating(self, handle, wait=2.0):
+        # Public contest history, oldest first; an unknown user gets an empty list.
+        response = self.http_get(
+            'https://atcoder.jp/users/%s/history/json' % quote(handle), wait=wait, ok_statuses=(200,),
+        )
+        rated = [item for item in response.json() if item.get('IsRated')]
+        if not rated:
+            return UNRATED
+        rating = int(rated[-1]['NewRating'])
+        return RemoteRating(rating, rating_class(rating))
 
     def fetch(self, handle, codes, since, wait=2.0):
         by_task = {}

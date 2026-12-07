@@ -1,10 +1,12 @@
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import lxml.html
 from django.core.exceptions import ValidationError
 
-from judge.remote_judge.base import RemoteJudge, RemoteResult
+from judge.ratings import RATING_CLASS
+from judge.remote_judge.base import FetchError, RemoteJudge, RemoteRating, RemoteResult, UNRATED
 from judge.remote_judge.constants import DONE, JUDGING, QUEUED, RESULT_CODES
 
 CODE_RE = re.compile(r'[a-z0-9_]+')
@@ -26,6 +28,9 @@ HANDLE = './/*[%s]//a[starts-with(@href, "/user/")]' % _cls('sub-info')
 ISO_TIME = './/*[%s]//*[%s]//span[@data-iso]/@data-iso' % (_cls('sub-main'), _cls('time'))
 USAGE_TIME = './/*[%s]//*[%s]/@title' % (_cls('sub-usage'), _cls('time'))
 USAGE_MEMORY = './/*[%s]//*[%s]' % (_cls('sub-usage'), _cls('memory'))
+# Profile sidebar: Rating, Min. rating, Max rating, each a rate-group; the first is the current rating.
+RATING = '//span[%s]/span[%s]' % (_cls('rate-group'), _cls('rating'))
+RATING_CLASSES = frozenset(RATING_CLASS)
 
 
 def _text(node, expr):
@@ -58,6 +63,25 @@ class VNOJ(RemoteJudge):
 
     def submit_url(self, code):
         return 'https://oj.vnoi.info/problem/%s/submit' % code
+
+    def profile_url(self, handle):
+        return 'https://oj.vnoi.info/user/%s' % quote(handle)
+
+    def fetch_rating(self, handle, wait=2.0):
+        response = self.http_get(
+            self.profile_url(handle), headers={'Accept-Language': 'en'}, wait=wait, ok_statuses=(200, 404),
+        )
+        if response.status_code == 404:
+            raise FetchError('vnoj: no user %s' % handle)
+        return self._parse_rating(response.text)
+
+    def _parse_rating(self, text):
+        found = lxml.html.fromstring(text).xpath(RATING)
+        if not found:
+            return UNRATED
+        node = found[0]
+        css_class = next((name for name in node.get('class', '').split() if name in RATING_CLASSES), 'rate-none')
+        return RemoteRating(int(node.text_content().strip()), css_class)
 
     def fetch(self, handle, codes, since, wait=2.0):
         results = []
