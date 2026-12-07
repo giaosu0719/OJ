@@ -54,6 +54,20 @@ app.conf.beat_schedule = {
             'expires': 60,
         },
     },
+    'remote-judge-tick': {
+        'task': 'judge.tasks.remote_judge.remote_judge_tick',
+        'schedule': 10.0,
+        'options': {
+            'expires': 10,
+        },
+    },
+    'remote-judge-ratings': {
+        'task': 'judge.tasks.remote_judge.remote_judge_refresh_ratings',
+        'schedule': crontab(minute=17),
+        'options': {
+            'expires': 3600,
+        },
+    },
 }
 
 

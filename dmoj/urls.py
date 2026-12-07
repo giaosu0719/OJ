@@ -12,8 +12,8 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from judge.feed import AtomBlogFeed, AtomCommentFeed, BlogFeed, CommentFeed
 from judge.sitemap import sitemaps
 from judge.views import TitledTemplateView, api, blog, comment, contests, language, license, mailgun, notification, \
-    organization, preview, problem, problem_download, problem_manage, ranked_submission, register, stats, status, \
-    submission, tag, tasks, ticket, two_factor, user, widgets
+    organization, preview, problem, problem_download, problem_manage, ranked_submission, register, remote_judge, \
+    stats, status, submission, tag, tasks, ticket, two_factor, user, widgets
 from judge.views.magazine import MagazinePage
 from judge.views.misc_config import MiscConfigEdit
 from judge.views.problem_data import ProblemDataView, ProblemSubmissionDiff, \
@@ -131,6 +131,7 @@ urlpatterns = [
         path('/delete', problem.ProblemDelete.as_view(), name='problem_delete'),
         path('/submit', problem.ProblemSubmit.as_view(), name='problem_submit'),
         path('/resubmit/<int:submission>', problem.ProblemSubmit.as_view(), name='problem_submit'),
+        path('/remote-submit', problem.ProblemRemoteSubmit.as_view(), name='problem_remote_submit'),
         path('/update-polygon', problem.ProblemUpdatePolygon.as_view(), name='problem_update_polygon'),
 
         path('/rank/', paged_list_view(ranked_submission.RankedSubmissions, 'ranked_submissions')),
@@ -223,6 +224,7 @@ urlpatterns = [
     path('edit/avatar-frame/<int:pk>/equip/', user.avatar_frame_select, name='user_avatar_frame_select'),
     path('edit/avatar-frame/clear/', user.avatar_frame_clear, name='user_avatar_frame_clear'),
     path('edit/profile/', user.edit_profile, name='user_edit_profile'),
+    path('edit/remote-accounts/', remote_judge.remote_accounts, name='user_remote_accounts'),
     path('set-theme/', user.set_theme, name='set_theme'),
     path('data/prepare/', user.UserPrepareData.as_view(), name='user_prepare_data'),
     path('data/download/', user.UserDownloadData.as_view(), name='user_download_data'),

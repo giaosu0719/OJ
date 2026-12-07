@@ -26,6 +26,7 @@ from django.views.generic import DetailView, ListView
 from judge.highlight_code import highlight_code
 from judge.models import Contest, Language, Organization, Problem, ProblemTranslation, Profile, Submission
 from judge.models.problem import ProblemTestcaseResultAccess, SubmissionSourceAccess
+from judge.remote_judge.constants import REMOTE_LANGUAGE_KEY
 from judge.utils.infinite_paginator import InfinitePaginationMixin
 from judge.utils.lazy import memo_lazy
 from judge.utils.problem_data import get_problem_testcases_data
@@ -116,6 +117,8 @@ class SubmissionSource(SubmissionDetailBase):
 
     def get_object(self, queryset=None):
         submission = super().get_object(queryset)
+        if submission.is_remote:
+            raise Http404()
         if submission.language.file_only and not self.request.user.is_superuser:
             raise SubmissionSourcePermissionDenied()
         return submission
@@ -143,8 +146,9 @@ def SubmissionSourceDiff(request):
     first_id = request.GET['first_id']
     second_id = request.GET['second_id']
 
-    first_sub = get_object_or_404(Submission, id=first_id, language__file_only=False)
-    second_sub = get_object_or_404(Submission, id=second_id, language__file_only=False)
+    comparable = Submission.objects.filter(language__file_only=False).exclude(language__key=REMOTE_LANGUAGE_KEY)
+    first_sub = get_object_or_404(comparable, id=first_id)
+    second_sub = get_object_or_404(comparable, id=second_id)
 
     if not first_sub.can_see_detail(request.user) or not second_sub.can_see_detail(request.user):
         raise PermissionDenied()
@@ -297,6 +301,12 @@ class SubmissionSourceRaw(SubmissionSource):
 
 
 class SubmissionSourceDownload(SubmissionDetailBase):
+    def get_object(self, queryset=None):
+        submission = super().get_object(queryset)
+        if submission.is_remote:
+            raise Http404()
+        return submission
+
     def get(self, request, *args, **kwargs):
         try:
             submission = self.get_object()

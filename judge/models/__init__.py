@@ -12,6 +12,7 @@ from judge.models.problem_data import CHECKERS, ProblemData, ProblemTestCase, pr
     problem_directory_file
 from judge.models.profile import AvatarFrame, Badge, Banner, Nameplate, Organization, OrganizationMonthlyUsage, \
     OrganizationQuota, OrganizationRequest, Profile, WebAuthnCredential
+from judge.models.remote_judge import RemoteAccount, RemoteSubmission
 from judge.models.runtime import Judge, Language, RuntimeVersion
 from judge.models.submission import SUBMISSION_RESULT, Submission, SubmissionSource, SubmissionTestCase
 from judge.models.tag import Tag, TagData, TagGroup, TagProblem

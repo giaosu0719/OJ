@@ -1,4 +1,15 @@
 {% extends "submission/info-base.html" %}
+{% block media %}
+    {% if submission.is_remote %}
+        <style>
+            .remote-links div, .remote-status p {
+                margin: 0 0 0.5em;
+                line-height: 1.6;
+            }
+        </style>
+    {% endif %}
+{% endblock %}
+
 {% block js_media %}
     {% if not submission.is_graded and EVENT_LAST_MSG %}
         <script type="text/javascript">
@@ -35,6 +46,11 @@
 
                 event_dispatcher.on('sub_{{ submission.id_secret }}', function (message) {
                         switch (message.type) {
+                            case 'remote-abandoned':
+                                $('#abort-button').remove();
+                                $('#grading-label').remove();
+                                list.empty().append($('#remote-abandoned-message').clone().show());
+                                break;
                             case 'aborted':
                             case 'internal-error':
                             case 'grading-end':
@@ -67,17 +83,33 @@
 
 {% block body %}
     <br>
-    {% if not submission.language.file_only or request.user.is_superuser %}
-        <div><a href="{{ url('submission_source', submission.id) }}">{{ _('View source') }}</a></div>
-    {% endif %}
-    {% if submission.language.file_only %}
-        <div><a href="{{ url('submission_source_download', submission.id) }}">{{ _('Download') }}</a></div>
-    {% endif %}
-    {% if (request.user == submission.user.user or perms.judge.resubmit_other) and not submission.language.file_only %}
-        <div><a href="{{ url('problem_submit', submission.problem.code, submission.id) }}">{{ _('Resubmit') }}</a></div>
+    {% if submission.is_remote %}
+        {% set remote = submission.remote %}
+        {% set site_name = remote.site.name %}
+        <div class="remote-links">
+            <div>{{ _('%(site)s handle:', site=site_name) }} <b>{{ remote.handle }}</b>
+                {%- if remote.remote_language %} &middot; {{ remote.remote_language }}{% endif %}</div>
+            {% if remote.remote_url %}
+                <div><a href="{{ remote.remote_url }}" target="_blank" rel="noopener">{{ _('View on %(site)s', site=site_name) }}</a></div>
+            {% endif %}
+            <div><a href="{{ remote.site.problem_url(remote.remote_code) }}" target="_blank" rel="noopener">{{ _('Problem on %(site)s', site=site_name) }}</a></div>
+            {% if remote.state == 'SEARCHING' and request.user == submission.user.user %}
+                <div><a href="{{ remote.site.submit_url(remote.remote_code) }}" target="_blank" rel="noopener">{{ _('Open the submit page again') }}</a></div>
+            {% endif %}
+        </div>
+    {% else %}
+        {% if not submission.language.file_only or request.user.is_superuser %}
+            <div><a href="{{ url('submission_source', submission.id) }}">{{ _('View source') }}</a></div>
+        {% endif %}
+        {% if submission.language.file_only %}
+            <div><a href="{{ url('submission_source_download', submission.id) }}">{{ _('Download') }}</a></div>
+        {% endif %}
+        {% if (request.user == submission.user.user or perms.judge.resubmit_other) and not submission.language.file_only %}
+            <div><a href="{{ url('problem_submit', submission.problem.code, submission.id) }}">{{ _('Resubmit') }}</a></div>
+        {% endif %}
     {% endif %}
     {% set can_edit = submission.problem.is_editable_by(request.user) %}
-    {% if perms.judge.rejudge_submission and can_edit and not submission.is_locked %}
+    {% if perms.judge.rejudge_submission and can_edit and not submission.is_locked and not submission.is_remote %}
         {% compress js %}
             <script type="text/javascript">
                 window.confirm_and_rejudge = function (form) {
@@ -96,7 +128,7 @@
             </form>
         </div>
     {% endif %}
-    {% if can_edit and not submission.language.file_only %}
+    {% if can_edit and not submission.language.file_only and not submission.is_remote %}
         <div><a href="{{ url('problem_submission_diff', submission.problem.code) }}?username={{ submission.user.user.username }}&highlight={{ submission.id }}">{{ _('Diff this submission') }}</a></div>
     {% endif %}
 
@@ -104,9 +136,16 @@
     <hr class="half-hr">
     <br>
 
+    {% if submission.is_remote %}
+        <div id="remote-abandoned-message" style="display: none">
+            <h4>{{ _('No submission from %(handle)s was found on %(site)s within 60 seconds of this click. This attempt was discarded.', handle=submission.remote.handle, site=submission.remote.get_judge_display()) }}</h4>
+            <a href="{{ url('problem_detail', submission.problem.code) }}">{{ _('Back to the problem') }}</a>
+        </div>
+    {% endif %}
+
     <div id="test-cases">{% include "submission/status-testcases.html" %}</div>
 
-    {% if not submission.is_graded %}
+    {% if not submission.is_graded and not submission.is_remote %}
         {% if (request.user == submission.user.user and not request.official_contest_mode) or perms.judge.abort_any_submission %}
             <div id="abort-button">
                 <br>

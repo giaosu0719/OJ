@@ -66,8 +66,71 @@
         {% include "comments/media-js.html" %}
     {% endif %}
     {% include "comments/lazy-load-js.html" %}
-    {% if request.user.is_authenticated and form %}
+    {% if request.user.is_authenticated and form and not problem.is_remote %}
         {% include "problem/submit-js.html" %}
+    {% endif %}
+    {% if problem.is_remote %}
+    <script type="text/javascript">
+        $(function() {
+            var $button = $('.remote-submit');
+            var cooldown = 0;
+            var timer = null;
+
+            function render() {
+                if (!$button.length) return;
+                if (cooldown > 0) {
+                    $button.addClass('disabled').text($button.data('label') + ' (' + cooldown + 's)');
+                } else {
+                    $button.removeClass('disabled').text($button.data('label'));
+                }
+            }
+
+            function startCountdown(seconds) {
+                cooldown = seconds;
+                if (timer) clearInterval(timer);
+                render();
+                timer = setInterval(function () {
+                    cooldown -= 1;
+                    if (cooldown <= 0) {
+                        cooldown = 0;
+                        clearInterval(timer);
+                        timer = null;
+                    }
+                    render();
+                }, 1000);
+            }
+
+            if ($button.length) {
+                startCountdown(parseInt($button.data('cooldown'), 10) || 0);
+
+                $button.on('click', function (e) {
+                    if (cooldown > 0) {
+                        e.preventDefault();
+                        return;
+                    }
+                    // Not prevented on purpose: the link opens the remote submit page in a new tab.
+                    // Our record of the click is sent in parallel, then the current tab moves to our status page.
+                    var $error = $('.remote-submit-error');
+                    $error.hide().text('');
+                    $.ajax({
+                        url: $button.data('record-url'),
+                        type: 'POST',
+                        headers: {'X-CSRFToken': $.cookie('csrftoken')},
+                        dataType: 'json',
+                    }).done(function (data) {
+                        window.location.href = data.submission_url;
+                    }).fail(function (xhr) {
+                        var data = xhr.responseJSON || {};
+                        var message = data.error || {{ _('Could not record your submission.')|htmltojs }};
+                        $error.text({{ _('Not recorded. Do not submit on %(site)s now.', site=remote_site.name)|htmltojs }} + ' ' + message).show();
+                        if (data.retry_after) {
+                            startCountdown(data.retry_after);
+                        }
+                    });
+                });
+            }
+        });
+    </script>
     {% endif %}
     <script type="text/javascript">
         $(function() {
@@ -177,7 +240,50 @@
 {% endblock %}
 
 {% block info_float %}
-    {% if request.user.is_authenticated and request.in_contest and submission_limit %}
+    {% if problem.is_remote %}
+        {% set site_name = remote_site.name %}
+        {% set can_submit = submissions_left is none or submissions_left > 0 %}
+        {% if not request.user.is_authenticated %}
+            <a href="{{ url('auth_login') }}" class="unselectable button full">{{ _('Log in to submit') }}</a>
+        {% elif remote_paused %}
+            <a class="unselectable button full disabled">{{ _('Submit on') }} {{ site_name }}</a>
+            <div class="submissions-left">{{ _('Submitting to %(site)s is paused for now.', site=site_name) }}</div>
+        {% elif remote_account and remote_account.is_verified and can_submit %}
+            <a href="{{ remote_site.submit_url(problem.remote_code) }}" target="_blank" rel="noopener"
+               class="unselectable button full remote-submit"
+               data-record-url="{{ url('problem_remote_submit', problem.code) }}"
+               data-cooldown="{{ remote_cooldown }}"
+               data-label="{{ _('Submit on') }} {{ site_name }}">
+                {{ _('Submit on') }} {{ site_name }}
+            </a>
+            <div class="submissions-left">
+                {{ _('as') }} <b>{{ remote_account.handle }}</b>
+                (<a href="{{ url('user_remote_accounts') }}">{{ _('change') }}</a>)
+            </div>
+            <div class="remote-submit-error" style="display: none; color: #c00"></div>
+        {% else %}
+            <a class="unselectable button full disabled">{{ _('Submit on') }} {{ site_name }}</a>
+            {% if not remote_account or not remote_account.is_verified %}
+                <div class="submissions-left">
+                    {{ _('Link your %(site)s account to submit', site=site_name) }}
+                    <a href="{{ url('user_remote_accounts') }}">{{ _('Accounts') }}</a>
+                </div>
+            {% endif %}
+        {% endif %}
+        {% if request.user.is_authenticated and submission_limit %}
+            {% if submissions_left > 0 %}
+                <div class="submissions-left">
+                    {% trans trimmed counter=submissions_left %}
+                        {{ counter }} submission left
+                        {% pluralize %}
+                        {{ counter }} submissions left
+                    {% endtrans %}
+                </div>
+            {% else %}
+                <div class="no-submissions-left submissions-left">{{ _('0 submissions left') }}</div>
+            {% endif %}
+        {% endif %}
+    {% elif request.user.is_authenticated and request.in_contest and submission_limit %}
         {% if submissions_left > 0 %}
             <a href="{{ url('problem_submit', problem.code) }}" class="unselectable button full">
                 {{ _('Submit solution') }}
@@ -355,7 +461,7 @@
             {% endwith %}
         </div>
     {% endif %}
-    {% if show_languages %}
+    {% if show_languages and not problem.is_remote %}
         <div id="allowed-langs">
             <div class="toggle open unselectable">
                 <i class="fa fa-chevron-right fa-fw"></i>{{ _('Allowed languages') }}
@@ -375,7 +481,7 @@
         </div>
     {% endif %}
 
-    {% if problem.is_editable_by(request.user) %}
+    {% if problem.is_editable_by(request.user) and not problem.is_remote %}
         <div id="available-judges">
             <i class="fa fa-database fa-fw"></i><span
                 class="pi-name">{% trans trimmed count=available_judges|length %}
@@ -423,17 +529,19 @@
     {# A failed comment submission must land on the Comments tab so the error is
        actually visible, even for authenticated users (whose default tab is
        otherwise Submit Solution). #}
-    {% set comments_tab_active = not request.user.is_authenticated or (comment_form and comment_form.errors) %}
+    {# Remote problems are submitted on the remote site, so they have no Submit Solution tab. #}
+    {% set show_submit_tab = request.user.is_authenticated and not problem.is_remote %}
+    {% set comments_tab_active = not show_submit_tab or (comment_form and comment_form.errors) %}
     <div class="problem-tabs">
         <ul>
-            {% if request.user.is_authenticated %}
+            {% if show_submit_tab %}
                 <li><a href="#submit" {% if not comments_tab_active %}class="active"{% endif %}>{{ _('Submit Solution') }}</a></li>
             {% endif %}
             <li><a href="#comments" {% if comments_tab_active %}class="active"{% endif %}>{{ _('Comments') }}</a></li>
         </ul>
     </div>
 
-    {% if request.user.is_authenticated %}
+    {% if show_submit_tab %}
         <div id="submit" class="tab-content {% if not comments_tab_active %}active{% endif %}">
             <div class="submit-tab-content">
                 {% include "problem/submit-form.html" %}

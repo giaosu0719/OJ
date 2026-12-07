@@ -1,6 +1,49 @@
 {% extends "base.html" %}
 
 {% block media %}
+    {% if remote_accounts %}
+        <style>
+            {# AtCoder's own rating colours; Codeforces and VNOJ use our rate-* classes. #}
+            .atcoder-gray { color: #808080; }
+            .atcoder-brown { color: #804000; }
+            .atcoder-green { color: #008000; }
+            .atcoder-cyan { color: #00c0c0; }
+            .atcoder-blue { color: #0000ff; }
+            .atcoder-yellow { color: #c0c000; }
+            .atcoder-orange { color: #ff8000; }
+            .atcoder-red { color: #ff0000; }
+
+            .remote-account {
+                display: flex;
+                align-items: center;
+                gap: 0.4em;
+                margin: 0.3em 0;
+            }
+
+            .remote-account img {
+                width: 16px;
+                height: 16px;
+                flex: none;
+            }
+
+            .remote-account .remote-handle {
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                font-weight: bold;
+            }
+
+            .remote-account .remote-handle a {
+                color: inherit;
+            }
+
+            .remote-account .remote-rating {
+                flex: none;
+                margin-left: auto;
+            }
+        </style>
+    {% endif %}
     {% block user_media %}{% endblock %}
 {% endblock %}
 
@@ -61,6 +104,26 @@
                 <div><b class="semibold">{{ _('Rating:') }}</b> {{ rating_number(rating) }}</div>
                 <div><b class="semibold">{{ _('Min. rating:') }}</b> {{ rating_number(min_rating) }}</div>
                 <div><b class="semibold">{{ _('Max rating:') }}</b> {{ rating_number(max_rating) }}</div>
+            {% endif %}
+
+            {% if remote_accounts %}
+                <br>
+                <div><b>{{ _('Linked accounts') }}</b></div>
+                {% for account in remote_accounts %}
+                    {% set site_name = account.site.name %}
+                    {% set css_class = account.rating_class or 'rate-none' %}
+                    <div class="remote-account">
+                        <img src="{{ static('remote_judge/%s.png' % account.judge) }}" alt="{{ site_name }}"
+                             title="{{ site_name }}">
+                        <span class="remote-handle {{ css_class }}" title="{{ site_name }}: {{ account.handle }}">
+                            <a href="{{ account.site.profile_url(account.handle) }}" target="_blank"
+                               rel="noopener noreferrer">{{ account.handle }}</a>
+                        </span>
+                        {% if account.rating is not none %}
+                            <span class="remote-rating {{ css_class }}">{{ account.rating }}</span>
+                        {% endif %}
+                    </div>
+                {% endfor %}
             {% endif %}
         </div>
         <div class="user-content">{% block user_content %}{% endblock %}</div>

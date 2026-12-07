@@ -296,6 +296,19 @@ VNOJ_DISCORD_WEBHOOK_THROTTLING = (10, 60)  # Max 10 messages in 60 seconds
 DMOJ_SUBMISSION_LIMIT = 2
 DMOJ_SUBMISSIONS_REJUDGE_LIMIT = 10
 
+# Remote judge (problems judged on Codeforces/AtCoder/VNOJ, see docs/PLANS/remote-judge/PLAN_v1.md)
+# A click on "Submit on <site>" claims the earliest remote submission made within this many seconds after it.
+REMOTE_JUDGE_WINDOW = 60
+# Remote timestamps up to this many seconds before the click are still accepted (clock skew).
+REMOTE_JUDGE_SKEW = 5
+# Seconds a user has to submit the compile error that proves they own a handle.
+REMOTE_JUDGE_VERIFY_WINDOW = 300
+# Emergency switch: remote judges listed here get no requests at all, e.g. ['vnoj']. Restart uwsgi and Celery.
+REMOTE_JUDGE_PAUSED = []
+# Per-site HTTP proxy for remote-judge requests, e.g. {'vnoj': 'http://100.x.y.z:8888'}. Other sites and the rest of the
+# site are unaffected. A proxy that is down counts as the site being unreachable (cooldown).
+REMOTE_JUDGE_PROXIES = {}
+
 # Whether to allow users to view source code: 'all' | 'all-solved' | 'only-own'
 DMOJ_SUBMISSION_SOURCE_VISIBILITY = 'all-solved'
 DMOJ_BLOG_NEW_PROBLEM_COUNT = 7

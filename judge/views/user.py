@@ -159,6 +159,8 @@ class UserPage(TitleMixin, UserMixin, LoginRequiredMixin, DetailView):
             ).count() + 1
         context.update(self.object.ratings.aggregate(min_rating=Min('rating'), max_rating=Max('rating'),
                                                      contests=Count('contest')))
+        context['remote_accounts'] = list(self.object.remote_accounts.filter(verified_at__isnull=False)
+                                          .order_by('judge'))
         return context
 
     def get(self, request, *args, **kwargs):

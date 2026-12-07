@@ -19,6 +19,7 @@ from judge.fulltext import SearchQuerySet
 from judge.models.problem_data import problem_data_storage
 from judge.models.profile import Organization, Profile
 from judge.models.runtime import Language
+from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES
 from judge.user_translations import gettext as user_gettext
 from judge.utils.url import get_absolute_pdf_url
 
@@ -265,6 +266,19 @@ class Problem(models.Model):
         max_length=100, verbose_name=_('storage backend'), blank=True, default='',
         help_text=_('Storage backend identifier from config. Leave blank to use the default.'),
     )
+
+    remote_judge = models.CharField(
+        max_length=20, verbose_name=_('remote judge'), blank=True, default='', choices=REMOTE_JUDGE_CHOICES,
+        help_text=_('If set, users submit on this site instead of our judges.'),
+    )
+    remote_code = models.CharField(
+        max_length=64, verbose_name=_('remote problem code'), blank=True, default='',
+        help_text=_('Codeforces: 1234A or 100001B (gym). AtCoder: abc300/abc300_a. VNOJ: post.'),
+    )
+
+    @property
+    def is_remote(self):
+        return bool(self.remote_judge)
 
     @property
     def effective_storage(self):
