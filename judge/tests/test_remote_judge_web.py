@@ -309,6 +309,20 @@ class RemoteProblemAndStatusPageTestCase(RemoteWebTestMixin, TestCase):
         self.assertNotContains(response, reverse('submission_source', args=[submission.id]))
         self.assertNotContains(response, 'id="abort-button"')
 
+    def test_status_page_shows_finished_result(self):
+        submission = self.make_remote(self.alice, state='DONE', status='D', result='WA')
+        Submission.objects.filter(id=submission.id).update(time=0.031, memory=128, points=0, case_points=0,
+                                                           case_total=1)
+        RemoteSubmission.objects.filter(submission=submission).update(
+            remote_id='99', remote_url='https://codeforces.com/contest/1234/submission/99',
+        )
+        self.client.force_login(self.alice)
+        response = self.client.get(reverse('submission_status', args=[submission.id]))
+        self.assertContains(response, 'rj-v-WA')
+        self.assertContains(response, 'Wrong Answer')
+        self.assertContains(response, '0.031s')
+        self.assertContains(response, '#99')
+
     def test_status_page_has_abandoned_event_case(self):
         submission = self.make_remote(self.alice)
         self.client.force_login(self.alice)

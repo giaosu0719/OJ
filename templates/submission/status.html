@@ -1,4 +1,140 @@
 {% extends "submission/info-base.html" %}
+{% block media %}
+    {% if submission.is_remote %}
+        <style>
+            .rj-card {
+                max-width: 760px;
+                margin: 1.2em 0;
+                padding: 1.4em 1.6em;
+                border: 1px solid rgba(128, 128, 128, 0.3);
+                border-radius: 8px;
+                line-height: 1.6;
+            }
+
+            .rj-head {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.8em;
+                margin-bottom: 1.4em;
+            }
+
+            .rj-verdict {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.5em;
+                padding: 0.35em 0.9em;
+                border-radius: 6px;
+                border: 1px solid rgba(128, 128, 128, 0.4);
+                background: rgba(128, 128, 128, 0.1);
+                font-size: 1.25em;
+                font-weight: bold;
+            }
+
+            .rj-v-AC { color: #1e8e3e; border-color: rgba(30, 142, 62, 0.5); background: rgba(30, 142, 62, 0.1); }
+            .rj-v-_AC { color: #7a8f00; border-color: rgba(122, 143, 0, 0.5); background: rgba(122, 143, 0, 0.1); }
+            .rj-v-WA { color: #d93025; border-color: rgba(217, 48, 37, 0.5); background: rgba(217, 48, 37, 0.08); }
+            .rj-v-TLE, .rj-v-MLE, .rj-v-OLE, .rj-v-IR, .rj-v-RTE, .rj-v-OTH {
+                color: #c26a00; border-color: rgba(194, 106, 0, 0.5); background: rgba(194, 106, 0, 0.08);
+            }
+            .rj-v-IE { color: #b3261e; border-color: rgba(179, 38, 30, 0.5); background: rgba(179, 38, 30, 0.08); }
+            .rj-v-pending { color: #1a73e8; border-color: rgba(26, 115, 232, 0.45); background: rgba(26, 115, 232, 0.08); }
+
+            .rj-points {
+                font-size: 1.15em;
+                font-weight: bold;
+            }
+
+            .rj-steps {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.4em 2em;
+                list-style: none;
+                padding: 0;
+                margin: 0 0 1.4em;
+            }
+
+            .rj-steps li {
+                display: flex;
+                align-items: center;
+                gap: 0.5em;
+                opacity: 0.5;
+            }
+
+            .rj-steps li.done, .rj-steps li.current, .rj-steps li.failed {
+                opacity: 1;
+            }
+
+            .rj-steps li.current, .rj-steps li.failed {
+                font-weight: bold;
+            }
+
+            .rj-dot {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 1.7em;
+                height: 1.7em;
+                border-radius: 50%;
+                border: 2px solid currentColor;
+                font-size: 0.8em;
+                font-weight: bold;
+            }
+
+            .rj-steps li.done .rj-dot { color: #1e8e3e; }
+            .rj-steps li.current .rj-dot { color: #1a73e8; }
+            .rj-steps li.failed .rj-dot { color: #b3261e; }
+
+            .rj-note {
+                padding: 0.9em 1.1em;
+                margin-bottom: 1.4em;
+                border-left: 4px solid rgba(26, 115, 232, 0.6);
+                background: rgba(26, 115, 232, 0.06);
+                border-radius: 4px;
+            }
+
+            .rj-note-error {
+                border-left-color: rgba(179, 38, 30, 0.6);
+                background: rgba(179, 38, 30, 0.06);
+            }
+
+            .rj-note p {
+                margin: 0 0 0.6em;
+            }
+
+            .rj-note p:last-child {
+                margin-bottom: 0;
+            }
+
+            .rj-muted {
+                opacity: 0.75;
+            }
+
+            .rj-button {
+                display: inline-block;
+                margin-top: 0.4em;
+            }
+
+            .rj-details {
+                display: grid;
+                grid-template-columns: max-content 1fr;
+                gap: 0.6em 2em;
+                margin: 0;
+            }
+
+            .rj-details dt {
+                font-weight: bold;
+                opacity: 0.7;
+            }
+
+            .rj-details dd {
+                margin: 0;
+            }
+        </style>
+    {% endif %}
+{% endblock %}
+
 {% block js_media %}
     {% if not submission.is_graded and EVENT_LAST_MSG %}
         <script type="text/javascript">
@@ -71,19 +207,9 @@
 {% endblock %}
 
 {% block body %}
-    <br>
-    {% if submission.is_remote %}
-        {% set remote = submission.remote %}
-        <div>
-            {{ remote.get_judge_display() }} · {{ remote.handle }}
-            {% if remote.remote_url %}
-                · <a href="{{ remote.remote_url }}" target="_blank" rel="noopener">{{ _('View on %(site)s', site=remote.get_judge_display()) }}</a>
-            {% endif %}
-        </div>
-        {% if remote.remote_language %}
-            <div>{{ remote.remote_language }}</div>
-        {% endif %}
-    {% else %}
+    {# A remote submission has no source; its result card (status-testcases.html) carries the details and links. #}
+    {% if not submission.is_remote %}
+        <br>
         {% if not submission.language.file_only or request.user.is_superuser %}
             <div><a href="{{ url('submission_source', submission.id) }}">{{ _('View source') }}</a></div>
         {% endif %}
@@ -118,15 +244,20 @@
         <div><a href="{{ url('problem_submission_diff', submission.problem.code) }}?username={{ submission.user.user.username }}&highlight={{ submission.id }}">{{ _('Diff this submission') }}</a></div>
     {% endif %}
 
-    <br>
-    <hr class="half-hr">
-    <br>
-
     {% if submission.is_remote %}
         <div id="remote-abandoned-message" style="display: none">
-            <h4>{{ _('No submission from %(handle)s was found on %(site)s within 60 seconds of this click. This attempt was discarded.', handle=submission.remote.handle, site=submission.remote.get_judge_display()) }}</h4>
-            <a href="{{ url('problem_detail', submission.problem.code) }}">{{ _('Back to the problem') }}</a>
+            <div class="rj-card">
+                <div class="rj-head"><span class="rj-verdict rj-v-AB">{{ _('Discarded') }}</span></div>
+                <div class="rj-note">
+                    <p>{{ _('No submission from %(handle)s was found on %(site)s within 60 seconds of this click, so this attempt was discarded.', handle=submission.remote.handle, site=submission.remote.get_judge_display()) }}</p>
+                    <a class="button rj-button" href="{{ url('problem_detail', submission.problem.code) }}">{{ _('Back to the problem') }}</a>
+                </div>
+            </div>
         </div>
+    {% else %}
+        <br>
+        <hr class="half-hr">
+        <br>
     {% endif %}
 
     <div id="test-cases">{% include "submission/status-testcases.html" %}</div>

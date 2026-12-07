@@ -4,7 +4,7 @@ from django.utils.translation import gettext_lazy as _
 from judge.models.profile import Profile
 from judge.models.submission import Submission
 from judge.remote_judge.constants import SEARCHING, STALE_REASON_CHOICES, STATE_CHOICES
-from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES
+from judge.remote_judge.registry import REMOTE_JUDGE_CHOICES, get_remote_judge
 
 
 class RemoteAccount(models.Model):
@@ -55,3 +55,7 @@ class RemoteSubmission(models.Model):
 
     def __str__(self):
         return '%s (%s %s)' % (self.submission_id, self.judge, self.state)
+
+    @property
+    def site(self):
+        return get_remote_judge(self.judge)

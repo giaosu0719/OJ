@@ -1,0 +1,124 @@
+{# Result card of a remote-judge submission. Rendered inside #test-cases, so live updates refresh it. #}
+{% set site = remote.site %}
+{% set site_name = site.name %}
+{% if remote.state == 'SEARCHING' %}
+    {% set step = 2 %}
+{% elif remote.state in ('QUEUED', 'JUDGING') %}
+    {% set step = 3 %}
+{% elif remote.state == 'DONE' %}
+    {% set step = 4 %}
+{% else %}
+    {% set step = 3 if remote.remote_id else 2 %}
+{% endif %}
+{% set failed = remote.state == 'STALE' %}
+
+<div class="rj-card">
+    <div class="rj-head">
+        {% if remote.state == 'DONE' %}
+            <span class="rj-verdict rj-v-{{ submission.result_class }}">{{ submission.long_status }}</span>
+        {% elif failed %}
+            <span class="rj-verdict rj-v-IE">{{ _('Could not get the result') }}</span>
+        {% else %}
+            <span class="rj-verdict rj-v-pending">
+                <span class="fa fa-spinner fa-pulse"></span>
+                {% if remote.state == 'SEARCHING' %}
+                    {{ _('Waiting for your submission on %(site)s', site=site_name) }}
+                {% elif remote.state == 'QUEUED' %}
+                    {{ _('In queue on %(site)s', site=site_name) }}
+                {% else %}
+                    {{ _('Judging on %(site)s', site=site_name) }}
+                {% endif %}
+            </span>
+        {% endif %}
+
+        {% if remote.state == 'DONE' %}
+            <span class="rj-points">
+                {% if request.in_contest and submission.contest_or_none %}
+                    {% with contest=submission.contest_or_none %}
+                        {{ _('%(points)s/%(total)s points', points=contest.points|roundfloat(3), total=contest.problem.points|floatformat(-1)) }}
+                    {% endwith %}
+                {% else %}
+                    {{ _('%(points)s/%(total)s points', points=submission.points|floatformat(-3), total=submission.problem.points|floatformat(-3)) }}
+                {% endif %}
+            </span>
+        {% endif %}
+    </div>
+
+    <ol class="rj-steps">
+        {% for label in (_('Clicked'), _('Found on %(site)s', site=site_name), _('Judged')) %}
+            {% set n = loop.index %}
+            <li class="{% if n < step %}done{% elif n == step %}{{ 'failed' if failed else 'current' }}{% endif %}">
+                <span class="rj-dot">{% if n < step %}<span class="fa fa-check"></span>{% elif n == step and failed %}<span class="fa fa-times"></span>{% else %}{{ loop.index }}{% endif %}</span>
+                {{ label }}
+            </li>
+        {% endfor %}
+    </ol>
+
+    {% if remote.state == 'SEARCHING' %}
+        <div class="rj-note">
+            <p>
+                {{ _('Submit your solution on %(site)s as %(handle)s before %(time)s. We look for it automatically; you do not need to stay on this page.', site=site_name, handle=remote.handle, time=remote.window_end|date('H:i:s')) }}
+            </p>
+            {% if remote.judge == 'atcoder' %}
+                <p class="rj-muted">{{ _('AtCoder results reach us about 5 minutes late, so this can take 10 to 15 minutes.') }}</p>
+            {% endif %}
+            {% if request.user == submission.user.user %}
+                <a class="button rj-button" href="{{ site.submit_url(remote.remote_code) }}" target="_blank" rel="noopener">
+                    {{ _('Open the %(site)s submit page again', site=site_name) }} <span class="fa fa-external-link"></span>
+                </a>
+            {% endif %}
+        </div>
+    {% elif failed %}
+        <div class="rj-note rj-note-error">
+            {% if submission.error %}<p>{{ submission.error }}</p>{% endif %}
+            <p class="rj-muted">{{ _('This submission does not count. An administrator can check it again later.') }}</p>
+        </div>
+    {% endif %}
+
+    <dl class="rj-details">
+        <dt>{{ _('Judge') }}</dt>
+        <dd>{{ site_name }}</dd>
+
+        <dt>{{ _('Handle') }}</dt>
+        <dd>{{ remote.handle }}</dd>
+
+        <dt>{{ _('Problem') }}</dt>
+        <dd><a href="{{ site.problem_url(remote.remote_code) }}" target="_blank" rel="noopener">{{ remote.remote_code }}</a></dd>
+
+        {% if remote.remote_id or remote.remote_url %}
+            <dt>{{ _('Submission') }}</dt>
+            <dd>
+                {% if remote.remote_url %}
+                    <a href="{{ remote.remote_url }}" target="_blank" rel="noopener">
+                        {%- if remote.remote_id %}#{{ remote.remote_id }}{% else %}{{ _('View on %(site)s', site=site_name) }}{% endif %}
+                        <span class="fa fa-external-link"></span></a>
+                {% else %}
+                    #{{ remote.remote_id }}
+                {% endif %}
+            </dd>
+        {% endif %}
+
+        {% if remote.remote_language %}
+            <dt>{{ _('Language') }}</dt>
+            <dd>{{ remote.remote_language }}</dd>
+        {% endif %}
+
+        {% if remote.state == 'DONE' and submission.result != 'CE' %}
+            {% if submission.time is not none %}
+                <dt>{{ _('Time') }}</dt>
+                <dd>{% if submission.result == 'TLE' %}&mdash;{% else %}{{ submission.time|floatformat(3) }}s{% endif %}</dd>
+            {% endif %}
+            {% if submission.memory is not none %}
+                <dt>{{ _('Memory') }}</dt>
+                <dd>{{ submission.memory|kbdetailformat }}</dd>
+            {% endif %}
+            {% if submission.case_total %}
+                <dt>{{ _('Score') }}</dt>
+                <dd>{{ submission.case_points|floatformat(-3) }}/{{ submission.case_total|floatformat(-3) }}</dd>
+            {% endif %}
+        {% endif %}
+
+        <dt>{{ _('Clicked at') }}</dt>
+        <dd>{{ submission.date|date(_('N j, Y, g:i:s a')) }}</dd>
+    </dl>
+</div>
