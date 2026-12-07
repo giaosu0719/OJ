@@ -40,7 +40,9 @@ lupa
 netaddr
 webauthn<1
 bleach[css]
-markdown2 @ git+https://github.com/VNOI-Admin/python-markdown2.git
+# Pinned: the fork's master (2.5+) replaced the "latex" extra this site relies on. bee39a80 = old-version, 2.4.13,
+# the version production runs.
+markdown2 @ git+https://github.com/VNOI-Admin/python-markdown2.git@bee39a80a2f9e9aa1d99ac1ad1b0fd800d33d2cc
 discord-webhook
 django-admin-sortable2
 icalendar
