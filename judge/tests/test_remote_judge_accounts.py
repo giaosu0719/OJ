@@ -144,6 +144,12 @@ class RemoteAccountVerificationTestCase(TestCase):
         self.assertIsNone(self._account(self.alice).verified_at)
         self.assertIn('No compile error', self._last_message(response))
 
+    def test_failed_verify_message_is_shown_on_the_page(self):
+        self._start(self.alice)
+        self.client.force_login(self.alice)
+        response = self.client.post(self.url, {'judge': 'codeforces', 'action': 'verify'}, follow=True)
+        self.assertContains(response, 'No compile error from alice_cf on that problem yet.')
+
     def test_verify_refuses_compile_error_after_window(self):
         account = self._start(self.alice)
         submitted_at = account.verify_started_at + VERIFY_WINDOW + timedelta(seconds=1)

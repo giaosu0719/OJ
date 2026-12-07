@@ -271,6 +271,14 @@ class RemoteProblemAndStatusPageTestCase(RemoteWebTestMixin, TestCase):
         self.assertContains(response, 'https://codeforces.com/contest/1234/submit/A')
         self.assertContains(response, 'rel="noopener"')
 
+    def test_problem_page_has_no_local_submit_tab(self):
+        self.client.force_login(self.alice)
+        response = self.client.get(reverse('problem_detail', args=[self.problem.code]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'href="#submit"')
+        self.assertNotContains(response, 'id="submit"')
+        self.assertNotContains(response, 'id="allowed-langs"')
+
     def test_problem_page_links_account_when_not_verified(self):
         self.client.force_login(self.bob)
         response = self.client.get(reverse('problem_detail', args=[self.problem.code]))
