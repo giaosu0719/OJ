@@ -80,7 +80,14 @@ def _locked(exclusive):
 
     handle = None
     try:
-        handle = open(lock_path, 'a+')
+        try:
+            handle = open(lock_path, 'a+')
+        except OSError as e:
+            # Writes must fail with FeatureDataError, not a bare OSError (e.g. a read-only directory).
+            # Reads keep their old behaviour.
+            if exclusive:
+                raise FeatureDataError('cannot open lock file %s: %s' % (lock_path, e))
+            raise
         try:
             # The site processes run as 'oj' while this file may first be created
             # by root, and flock needs an open-for-write descriptor from whoever
