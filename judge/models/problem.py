@@ -5,7 +5,7 @@ from operator import attrgetter
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models, transaction
 from django.db.models import CASCADE, Exists, F, FilteredRelation, OuterRef, Q, SET_NULL
@@ -270,6 +270,28 @@ class Problem(models.Model):
     def effective_storage(self):
         from judge.utils.problem_data_storage import StorageManager
         return self.storage or StorageManager.get_instance().default_name
+
+    @property
+    def pending_testcase_release_time(self):
+        """The scheduled test case release time if it is still in the future, otherwise None.
+
+        None means the test cases (if any) are usable by everyone right now, which is also the case for
+        problems without a ProblemData row or without a schedule, so old problems keep working unchanged.
+        """
+        try:
+            data = self.data_files
+        except ObjectDoesNotExist:
+            return None
+        if data.is_testcase_released():
+            return None
+        return data.testcase_release_time
+
+    def is_testcase_locked_for(self, user):
+        """Whether `user` must wait for the scheduled test case release before submitting.
+
+        Problem editors (authors, curators, admins) are never locked out, so they can test the data early.
+        """
+        return self.pending_testcase_release_time is not None and not self.is_editable_by(user)
 
     __original_points = None
 

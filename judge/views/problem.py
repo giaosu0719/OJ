@@ -334,8 +334,13 @@ class ProblemSubmitMixin:
         except ObjectDoesNotExist:
             has_test_data = self.object.is_manually_managed
 
+        release_time = self.object.pending_testcase_release_time
         return {
             'has_test_data': has_test_data,
+            # Scheduled test case release: editors may still submit, everyone else waits for the countdown.
+            'testcase_release_time': release_time,
+            'testcase_release_countdown': release_time - timezone.now() if release_time else None,
+            'testcase_locked': release_time is not None and not self.object.is_editable_by(self.request.user),
             'form': self.get_submit_form(),
             'langs': Language.objects.all(),
             'submission_limit': self.contest_problem and self.contest_problem.max_submissions,
@@ -365,6 +370,13 @@ class ProblemSubmitMixin:
             return generic_message(request, _('Banned from submitting'),
                                    _('You have been declared persona non grata for this problem. '
                                      'You are permanently barred from submitting to this problem.')), None
+
+        if self.object.is_testcase_locked_for(request.user):
+            release_time = timezone.localtime(self.object.pending_testcase_release_time)
+            return generic_message(request, _('Test data not available yet'),
+                                   _('The test data for this problem will be available at %s. '
+                                     'Please come back to submit after that time.') %
+                                   release_time.strftime('%H:%M:%S %d/%m/%Y')), None
 
         # Must check for zero and not None. None means infinite submissions remaining.
         if self.remaining_submission_count == 0:

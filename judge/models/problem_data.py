@@ -3,6 +3,7 @@ import os
 
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from judge.utils.problem_data import ProblemDataStorage
@@ -97,6 +98,17 @@ class ProblemData(models.Model):
     # it will be set by our archive service when the problem is archived
     archived_size = models.BigIntegerField(verbose_name=_('archived test data storage size'), default=0,
                                            help_text=_('Size of the test data zip file in bytes when archived.'))
+    testcase_release_time = models.DateTimeField(
+        verbose_name=_('test case release time'), null=True, blank=True,
+        help_text=_('Leave blank to use the test cases immediately. Otherwise, only problem editors can submit '
+                    'until this time; after it, everyone can submit and be judged with the uploaded test cases.'),
+    )
+
+    def is_testcase_released(self, now=None):
+        """Whether the test cases are usable for judging by everyone (no schedule, or the schedule has passed)."""
+        if self.testcase_release_time is None:
+            return True
+        return (now or timezone.now()) >= self.testcase_release_time
 
     def has_yml(self):
         return problem_data_storage.exists('%s/init.yml' % self.problem.code)
