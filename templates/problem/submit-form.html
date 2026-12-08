@@ -11,7 +11,23 @@
     </div>
 {% endif %}
 
-{% if not no_judges and has_test_data %}
+{% if has_test_data and testcase_release_time %}
+    {% if testcase_locked %}
+        <div class="alert alert-info testcase-release-notice">
+            <b>{{ _('Test data not available yet') }}</b><br>
+            {{ _('You can read the problem now, but submissions open at %(time)s.', time=bold(testcase_release_time|date('H:i:s d/m/Y'))) }}
+            {{ _('Time remaining: %(countdown)s', countdown=as_countdown(testcase_release_countdown)) }}
+        </div>
+    {% else %}
+        <div class="alert alert-warning testcase-release-notice">
+            <b>{{ _('Scheduled test data release') }}</b><br>
+            {{ _('Test data will be released to everyone at %(time)s (in %(countdown)s). Until then, only problem editors can submit.', time=bold(testcase_release_time|date('H:i:s d/m/Y')), countdown=as_countdown(testcase_release_countdown)) }}
+        </div>
+    {% endif %}
+    <script>$(function () { $('.testcase-release-notice .time-remaining').each(function () { count_down($(this)); }); });</script>
+{% endif %}
+
+{% if not no_judges and has_test_data and not testcase_locked %}
     {% if default_lang not in form.fields.language.queryset %}
         <div class="alert alert-warning alert-dismissable">
             <a class="close">x</a>
@@ -61,7 +77,7 @@
             <label for="file_upload" id="file_drag"></label>
         </div>
         <hr>
-        {% if not no_judges and has_test_data %}
+        {% if not no_judges and has_test_data and not testcase_locked %}
             <div id="language">
                 {{ form.language.errors }}
                 <div id="language-select">
@@ -83,6 +99,8 @@
 
     {% if not has_test_data %}
         <span style="color: red">{{ _('This problem does not have test data.') }}</span>
+    {% elif testcase_locked %}
+        <span style="color: red">{{ _('Submissions for this problem open at %(time)s.', time=testcase_release_time|date('H:i:s d/m/Y')) }}</span>
     {% elif no_judges %}
         <span style="color: red">{{ _('No judge is available for this problem.') }}</span>
     {% else %}

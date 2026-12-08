@@ -2,6 +2,20 @@
 
 {% block js_media %}
     {{data_form.media.js}}
+    <script src="/static/vnoj/flatpickr/flatpickr.js"></script>
+    <script>
+        // Date-time picker for the scheduled test case release (same setup as the contest editor).
+        // allowInput lets editors clear the field to release the test cases immediately.
+        window.addEventListener("DOMContentLoaded", function () {
+            flatpickr(".datetimefield", {
+                enableTime: true,
+                enableSeconds: true,
+                dateFormat: "Y-m-d H:i:S",
+                time_24hr: true,
+                allowInput: true,
+            });
+        });
+    </script>
     {% include "leave-warning.html" %}
     <script type="text/javascript" src="{{ static('vnoj/jquery-ui/jquery-ui.min.js') }}"></script>
     <script type="text/javascript" src="{{ static('libs/featherlight/featherlight.min.js') }}"></script>
@@ -845,6 +859,7 @@
 
 {% block media %}
     {{data_form.media.css}}
+    <link rel="stylesheet" href="/static/vnoj/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="{{ static('vnoj/jquery-ui/jquery-ui.min.css') }}">
     <style>
         #case-table .select2 {
@@ -1070,6 +1085,12 @@
             {{ _('You are approaching the storage limit') }} ({{ current_storage|filesizeformat }} / {{ max_storage|filesizeformat }}).
             {{ _('You will not be able to upload test if the limit is exceeded.') }}
             {% if quota_warning_suffix %}{{ quota_warning_suffix|safe }}{% endif %}
+        </div>
+    {% endif %}
+    {% if testcase_release_time %}
+        <div class="alert alert-info">
+            <i class="fa fa-clock-o"></i>
+            {{ _('Test data is scheduled to be released at %(time)s (in %(countdown)s). Until then, users can read the problem but only problem editors can submit.', time=bold(testcase_release_time|date('H:i:s d/m/Y')), countdown=as_countdown(testcase_release_countdown)) }}
         </div>
     {% endif %}
     <form action="" method="POST" enctype="multipart/form-data">

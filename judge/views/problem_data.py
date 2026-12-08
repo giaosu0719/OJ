@@ -9,11 +9,12 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
-from django.forms import BaseModelFormSet, CharField, ChoiceField, HiddenInput, ModelForm, NumberInput, Select, \
-    formset_factory
+from django.forms import BaseModelFormSet, CharField, ChoiceField, DateTimeInput, HiddenInput, ModelForm, NumberInput, \
+    Select, formset_factory
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import escape, format_html
 from django.utils.http import urlencode
 from django.utils.safestring import mark_safe
@@ -80,10 +81,12 @@ class ProblemDataForm(ModelForm):
             'grader', 'io_method', 'io_input_file', 'io_output_file',
             'custom_grader', 'custom_header', 'grader_args',
             'checker', 'custom_checker', 'checker_args', 'checker_type',
-            'output_limit',
+            'output_limit', 'testcase_release_time',
         ]
         widgets = {
             'checker_args': HiddenInput,
+            'testcase_release_time': DateTimeInput(format='%Y-%m-%d %H:%M:%S',
+                                                   attrs={'class': 'datetimefield', 'autocomplete': 'off'}),
             'checker': Select2Widget(attrs={'style': 'width: 200px'}),
             'grader': Select2Widget(attrs={'style': 'width: 200px'}),
         }
@@ -278,6 +281,10 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
             add_quota_context(problem.organization, context)
 
         context['quota_warning_suffix'] = settings.VNOJ_QUOTA_WARNING_SUFFIX
+
+        # Read from the database, not from data_form.instance, which holds unsaved values on a failed POST.
+        release_time = context['testcase_release_time'] = problem.pending_testcase_release_time
+        context['testcase_release_countdown'] = release_time - timezone.now() if release_time else None
         return context
 
     def check_valid(self, data_form, cases_formset):

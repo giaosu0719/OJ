@@ -9573,6 +9573,57 @@ msgstr "Không tìm thấy URL rút gọn."
 msgid "This shortened URL is not active."
 msgstr "URL rút gọn này không hoạt động."
 
+#: judge/models/problem_data.py
+msgid "test case release time"
+msgstr "thời gian mở test"
+
+#: judge/models/problem_data.py
+msgid "Leave blank to use the test cases immediately. Otherwise, only problem editors can submit until this time; after it, everyone can submit and be judged with the uploaded test cases."
+msgstr "Để trống nếu muốn dùng test ngay. Nếu đặt giờ, trước thời điểm này chỉ người soạn bài được nộp; sau thời điểm này mọi người đều nộp được và được chấm bằng bộ test đã tải lên."
+
+#: judge/views/problem.py templates/problem/submit-form.html
+msgid "Test data not available yet"
+msgstr "Chưa mở test"
+
+#: judge/views/problem.py
+#, python-format
+msgid "The test data for this problem will be available at %s. Please come back to submit after that time."
+msgstr "Test của bài này sẽ được mở lúc %s. Vui lòng quay lại nộp bài sau thời điểm đó."
+
+#: templates/problem/submit-form.html
+#, python-format
+msgid "You can read the problem now, but submissions open at %(time)s."
+msgstr "Bạn có thể đọc đề ngay bây giờ, nhưng bài chỉ được nộp từ %(time)s."
+
+#: templates/problem/submit-form.html
+#, python-format
+msgid "Time remaining: %(countdown)s"
+msgstr "Còn lại: %(countdown)s"
+
+#: templates/problem/submit-form.html
+msgid "Scheduled test data release"
+msgstr "Đã hẹn giờ mở test"
+
+#: templates/problem/submit-form.html
+#, python-format
+msgid "Test data will be released to everyone at %(time)s (in %(countdown)s). Until then, only problem editors can submit."
+msgstr "Test sẽ được mở cho mọi người lúc %(time)s (còn %(countdown)s). Trước đó, chỉ người soạn bài được nộp."
+
+#: templates/problem/submit-form.html
+#, python-format
+msgid "Submissions for this problem open at %(time)s."
+msgstr "Bài này mở nộp lúc %(time)s."
+
+#: templates/problem/problem.html
+#, python-format
+msgid "Test data opens in %(countdown)s"
+msgstr "Mở test sau %(countdown)s"
+
+#: templates/problem/data.html
+#, python-format
+msgid "Test data is scheduled to be released at %(time)s (in %(countdown)s). Until then, users can read the problem but only problem editors can submit."
+msgstr "Test được hẹn mở lúc %(time)s (còn %(countdown)s). Trước đó, người dùng vẫn đọc được đề nhưng chỉ người soạn bài được nộp."
+
 #~ msgid "Only accept `.cpp` interactor"
 #~ msgstr "Chỉ chấp nhận `.cpp` interactor"
 
