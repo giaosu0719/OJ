@@ -113,6 +113,8 @@ VNOJ_ORGANIZATION_ADMIN_LIMIT = 3
 # Maximum timelimit (second) that a user can set for a problem
 # without the `high_problem_timelimit` permission
 VNOJ_PROBLEM_TIMELIMIT_LIMIT = 5
+# Maximum size (bytes) of a problem bundle uploaded to /api/v1/orgs/<slug>/problems/import
+VNOJ_API_BUNDLE_MAX_SIZE = 64 * 1024 * 1024
 # Maximum contest duration (day) that a user can set for a contest
 # without the `long_contest_duration` permission
 VNOJ_CONTEST_DURATION_LIMIT = 14
