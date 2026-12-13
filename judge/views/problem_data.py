@@ -23,8 +23,8 @@ from django.views.generic import DetailView
 from judge.highlight_code import highlight_code
 from judge.models import Problem, ProblemData, ProblemTestCase, Submission, problem_data_storage
 from judge.models.problem_data import CUSTOM_CHECKERS, IO_METHODS
+from judge.services.problems import check_problem_data_limits, compile_problem_data
 from judge.utils.organization import add_quota_context
-from judge.utils.problem_data import ProblemDataCompiler
 from judge.utils.unicode import utf8text
 from judge.utils.views import TitleMixin, add_file_response, generic_message
 from judge.views.problem import ProblemMixin
@@ -284,29 +284,14 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
         if not data_form.is_valid() or not cases_formset.is_valid():
             return False
         number_of_cases = cases_formset.total_form_count() - len(cases_formset.deleted_forms)
-        if number_of_cases > settings.VNOJ_TESTCASE_HARD_LIMIT and \
-           not self.request.user.has_perm('judge.create_mass_testcases'):
-            error = ValidationError(
-                _('Too many testcases, number of testcases must not exceed %s') % settings.VNOJ_TESTCASE_HARD_LIMIT,
-                code='too_many_testcases',
-            )
-            cases_formset._non_form_errors.append(error)
-            return False
-
-        # Storage quota check for organization problems
-        problem = self.object
-        if problem.is_organization_private and problem.organization:
-            org = problem.organization
-            if settings.VNOJ_QUOTA_ENFORCEMENT_ENABLED and not org.can_upload_data():
-                error = ValidationError(
-                    _('Storage limit exceeded for organization "%(org)s". '
-                      'Please delete some test data before uploading more.'),
-                    code='storage_exceeded',
-                    params={'org': org.name},
-                )
+        try:
+            check_problem_data_limits(self.request.user, self.object, number_of_cases)
+        except ValidationError as error:
+            if error.code == 'too_many_testcases':
+                cases_formset._non_form_errors.append(error)
+            else:
                 data_form.add_error(None, error)
-                return False
-
+            return False
         return True
 
     def post(self, request, *args, **kwargs):
@@ -322,7 +307,7 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
                 case.save()
             for case in cases_formset.deleted_objects:
                 case.delete()
-            ProblemDataCompiler.generate(problem, data, problem.cases.order_by('order'), valid_files)
+            compile_problem_data(problem, data, valid_files)
             return HttpResponseRedirect(request.get_full_path())
         return self.render_to_response(self.get_context_data(data_form=data_form, cases_formset=cases_formset,
                                                              valid_files=valid_files))

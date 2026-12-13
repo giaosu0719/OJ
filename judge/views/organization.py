@@ -28,10 +28,11 @@ from django.views.generic.detail import SingleObjectMixin, SingleObjectTemplateR
 from reversion import revisions
 
 from judge.forms import OrganizationForm, OrganizationProblemTagForm, QuotaGrantForm
-from judge.models import BlogPost, Comment, Contest, Language, Organization, \
+from judge.models import BlogPost, Comment, Contest, Organization, \
     OrganizationRequest, Problem, Profile, Submission
 from judge.models.profile import OrganizationMonthlyUsage, OrganizationQuota
-from judge.tasks import on_new_problem, restore_organization_archived_problems
+from judge.services.problems import QuotaExceeded, create_org_problem
+from judge.tasks import restore_organization_archived_problems
 from judge.utils.cache_helper import storage_pie_cache_factory
 from judge.utils.celery import redirect_to_task_status
 from judge.utils.infinite_paginator import InfinitePaginationMixin
@@ -977,23 +978,11 @@ class ProblemCreateOrganization(AdminOrganizationMixin, ProblemCreate):
         return kwargs
 
     def form_valid(self, form):
-        if settings.VNOJ_QUOTA_ENFORCEMENT_ENABLED and not self.organization.can_create_problem():
+        try:
+            self.object = create_org_problem(self.request.user, self.organization, form,
+                                             statement_file=form.files.get('statement_file', None))
+        except QuotaExceeded:
             return quota_error_response(self.request, self.organization)
-        with revisions.create_revision(atomic=True):
-            self.object = problem = form.save()
-            problem.authors.add(self.request.user.profile)
-            problem.allowed_languages.set(Language.objects.filter(include_in_problem=True))
-
-            problem.is_organization_private = True
-            problem.organization = self.organization
-            problem.date = timezone.now()
-            self.save_statement(form, problem)
-            problem.save()
-
-            revisions.set_comment(_('Created on site'))
-            revisions.set_user(self.request.user)
-
-        on_new_problem.delay(problem.code)
         return HttpResponseRedirect(self.get_success_url())
 
 
@@ -1034,12 +1023,8 @@ class ContestCreateOrganization(AdminOrganizationMixin, CreateContest):
         kwargs['org_pk'] = self.organization.pk
         return kwargs
 
-    def save_contest_form(self, form):
-        self.object = form.save()
-        self.object.authors.add(self.request.profile)
-        self.object.is_organization_private = True
-        self.object.organization = self.organization
-        self.object.save()
+    def get_contest_organization(self):
+        return self.organization
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
