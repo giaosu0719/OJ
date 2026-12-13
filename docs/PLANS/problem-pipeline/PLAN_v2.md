@@ -1,6 +1,6 @@
 # PLAN_v2 — Problem pipeline: remote problems, custom checkers, interactive problems, organization members, fixes
 
-Date drafted: 2026-12-13. Status: **agreed (§9); not implemented**. Builds on
+Date drafted: 2026-12-13. Status: **implemented on branch `problem-pipeline-v2`; validated in [VALIDATION_PLAN_v2](VALIDATION_PLAN_v2.md)**. Builds on
 [PLAN_v1](PLAN_v1.md) (bundle import, verification submit, organization contests). No database migration.
 
 ## 1. Purpose and scope
@@ -42,9 +42,10 @@ Date drafted: 2026-12-13. Status: **agreed (§9); not implemented**. Builds on
 | E3 | **Remote problems**: the code is validated with `get_remote_judge(key).parse_code`, as `ProblemForm.clean` does in admin. No `ProblemData`, no test cases, no checker. Allowed languages are set as for any organization problem (they are ignored for remote problems). A paused judge (`REMOTE_JUDGE_PAUSED`) is a warning, not an error. The verification submit keeps rejecting remote problems (v1 D9). |
 | E4 | **Custom checker** mirrors the web data form exactly: `ProblemData.checker = 'bridged'`, the file stored in `ProblemData.custom_checker`, `checker_args` = `{"files": <file name>, "lang": <CPP20 / PAS / JAVA8 by extension>, "type": <one of CUSTOM_CHECKERS>}` plus `treat_checker_points_as_percentage` for testlib. Extensions `cpp`, `pas`, `java`, as the model validator allows. Per-case checkers are not supported. |
 | E5 | **Interactive** mirrors the web data form: `ProblemData.grader = 'interactive'`, interactor in `ProblemData.custom_grader` (`.cpp` only, testlib, compiled as CPP20 by `ProblemDataCompiler`). Every case still needs `in` and `out` (the answer file is passed to the interactor). A bundle may not have both `interactive` and a non-default `checker`: the interactor gives the verdict. |
+| E5b | A built-in checker without arguments is stored with `checker_args = ''`, as the web data page does, so `init.yml` gets `checker: standard`. With `{name: standard, args: {}}` the judge runs that checker after an accepting interactor and turns AC into WA (found by T10, see VALIDATION_PLAN_v2 §3). |
 | E6 | Checker and interactor files are stored next to the test zip and count towards the organization storage quota (`ProblemData.update_zipfile_size` already sums every file field). On `update=true`, a bundle without a custom checker / interactor clears the old file fields (django-cleanup removes the files). |
 | E7 | **Expected verdicts for extra solutions.** `solutions` entries may carry `expect` (default `AC` for `main`, no default for others). The API still only returns solutions; the skill submits each one with `expect` and compares the final result, so a wrong solution checks that the custom checker or interactor rejects it. |
-| E8 | **Adding members** is a service, `judge/services/organizations.py: add_members(actor, organization, usernames)`, used by a new site form and a new API endpoint. Allowed for whoever can edit the organization (`Organization.is_admin(profile)` or `judge.edit_all_organization`), so organization admins who are not superusers can use the site form. It adds existing accounts only, respects `Organization.slots` (all or nothing, like the request approval page) and, for open organizations, `DMOJ_USER_MAX_ORGANIZATION_COUNT` (per user, those users are skipped and reported). Users already in the organization are reported, not an error. |
+| E8 | **Adding members** is a service, `judge/services/organizations.py: add_members(organization, usernames, dry_run=False)`, used by a new site form and a new API endpoint; the callers check permission (`can_manage_members`, or `AdminOrganizationMixin` on the site). Allowed for whoever can edit the organization (`Organization.is_admin(profile)` or `judge.edit_all_organization`), so organization admins who are not superusers can use the site form. It adds existing accounts only, respects `Organization.slots` (all or nothing, like the request approval page) and, for open organizations, `DMOJ_USER_MAX_ORGANIZATION_COUNT` (per user, those users are skipped and reported). Users already in the organization are reported, not an error. |
 | E9 | **Removing members** on the site stays the existing kick button. The API removes through `POST /api/v1/orgs/<slug>/members/remove` (a POST, not `DELETE`, for the same proxy reason as E12); admins are never removed, as with the kick. |
 | E10 | **`add_admin_to_group` never crashes.** When `GROUP_PERMISSION_FOR_ORG_ADMIN` is missing it logs a warning and skips the group; it does not create the group (creating it empty would hide the misconfiguration and grant nothing). It moves to `judge/services/organizations.py`. |
 | E11 | **The creator of an organization is always one of its admins.** When `OrganizationForm` drops the `admins` field (user without `judge.organization_admin`), `CreateOrganization` adds the creator, as it did before `0990a317` removed `org.admins.add(...)`. |
@@ -135,7 +136,11 @@ A judge image is a runtimes base image plus judge-server fetched at build time: 
 judge-server starts `FROM vnoj/runtimes-tierN`, downloads judge-server at `TAG` (default `master`), runs
 `dmoj-autoconf`, and runs `.docker/download_testlib_and_precompile` (installs and precompiles VNOI's `testlib.h` and
 `testlib_themis_cms.h`, which custom checkers and interactors need). `make judge-tier1` in `.docker/` builds it.
-`vnoj/runtimes-tier1` is the smallest base (about 0.4 GB compressed; tier2 about 2.8 GB, tier3 about 4.6 GB). The unit tests mock `Submission.judge` and stay that way; real judging is a separate,
+`vnoj/runtimes-tier1` is the smallest base (about 0.4 GB compressed; tier2 about 2.8 GB, tier3 about 4.6 GB); tier1
+already has C, C++ up to C++23, Java 8, Python 2 and 3, PyPy 3 and Pascal. The judge config must set
+`judge_version: 2` (the default is 1, which the bridge rejects) and list its storages, e.g.
+`problem_storage_globs: [{id: local, glob: /problems/*}]` for the site's default `local` storage. In Docker, an
+unreadable config file is ignored silently and the judge then exits with "no problems available to grade". The unit tests mock `Submission.judge` and stay that way; real judging is a separate,
 manual step (§8.1).
 
 ## 4. Bundle format v2
