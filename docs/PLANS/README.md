@@ -17,3 +17,4 @@ number sequences are independent. `VALIDATION_vN.md` records verification result
 | Document | Content / status |
 |---|---|
 | [PLAN_v1](problem-pipeline/PLAN_v1.md) | REST API for setters: problem bundle import into an organization, verification submit, organization contests; implemented on branch `problem-pipeline` |
+| [PLAN_v2](problem-pipeline/PLAN_v2.md) | Bundle format 2 (remote problems, custom checkers, interactive), adding organization members, default values when creating problems, organization create/edit crash and other fixes; agreed, not implemented |

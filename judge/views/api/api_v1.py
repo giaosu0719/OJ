@@ -444,3 +444,15 @@ class APIContestDetail(APIView):
         update_contest(request.user, contest, form, formset)
         contest.refresh_from_db()
         return api_response(contest_data(request, contest))
+
+
+class APIOrgMembers(APIView):
+    """GET: members of the organization. POST: add existing users (PLAN_v2 §5)."""
+
+
+class APIOrgMembersRemove(APIView):
+    """POST: remove members; admins are never removed (PLAN_v2 §5)."""
+
+
+class APIContestUpdate(APIView):
+    """POST alias of `PATCH /api/v1/contests/<key>` for proxies that reject PATCH (PLAN_v2 E12)."""

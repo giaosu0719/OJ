@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.contrib.auth.models import Group
 from django.shortcuts import render
 from django.template.defaultfilters import filesizeformat
 from django.utils.translation import gettext as _
@@ -53,11 +52,3 @@ def add_quota_context(org, context, total_storage=None):
         problem_count / max_problems >= threshold
     )
     context['quota_warning_suffix'] = settings.VNOJ_QUOTA_WARNING_SUFFIX
-
-
-def add_admin_to_group(form):
-    org = form.save()
-    all_admins = org.admins.all()
-    g = Group.objects.get(name=settings.GROUP_PERMISSION_FOR_ORG_ADMIN)
-    for admin in all_admins:
-        admin.user.groups.add(g)

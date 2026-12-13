@@ -9,6 +9,15 @@ import yaml
 from django.utils.translation import gettext as _
 
 CHECKERS = ('standard', 'floats', 'floatsabs', 'floatsrel', 'identical', 'linecount')
+# Format 2. Custom checkers mirror the web data page (judge/models/problem_data.py: CUSTOM_CHECKERS, and the
+# `custom_checker` FileField validator); interactors are testlib, C++ only (ProblemDataCompiler.make_grader).
+CUSTOM_CHECKER_TYPES = ('themis', 'testlib', 'cms', 'coci', 'peg', 'default')
+CUSTOM_CHECKER_EXTENSIONS = ('cpp', 'pas', 'java')
+INTERACTOR_EXTENSIONS = ('cpp',)
+SUBMISSION_RESULT_CODES = ('AC', 'PAC', 'WA', 'TLE', 'MLE', 'OLE', 'IR', 'RTE', 'CE', 'IE', 'SC', 'AB')
+KIND_LOCAL = 'local'
+KIND_INTERACTIVE = 'interactive'
+KIND_REMOTE = 'remote'
 MAX_UNCOMPRESSED_RATIO = 8
 
 TOP_LEVEL_KEYS = (
@@ -49,6 +58,23 @@ class BundleSolution:
     file: str
     language: str
     source: str
+    # Format 2: the result code the verification submit must end with (one of SUBMISSION_RESULT_CODES), or None.
+    # The parser sets 'AC' for `main` when the bundle gives none; other solutions default to None.
+    expect: Optional[str] = None
+
+
+@dataclass
+class BundleFile:
+    """A file of the bundle stored next to the test data (custom checker, interactor)."""
+    name: str           # path inside the bundle zip; stored under its base name
+    data: bytes
+
+
+@dataclass
+class BundleCustomChecker:
+    type: str           # one of CUSTOM_CHECKER_TYPES
+    file: BundleFile    # extension in CUSTOM_CHECKER_EXTENSIONS
+    points_as_percentage: bool  # testlib only; False for other types
 
 
 @dataclass
@@ -59,14 +85,20 @@ class ProblemBundle:
     memory_limit: int
     points: float
     partial: bool
-    checker: str
-    checker_args: dict
+    checker: str        # a built-in name from CHECKERS, or 'bridged' when `custom_checker` is set
+    checker_args: dict  # built-in checker arguments; {} with a custom checker (the importer builds those)
     statement: str
     editorial: Optional[str]
     tags: List[str]
-    tests: List[Union[BundleCase, BundleBatch]]
-    solutions: Dict[str, BundleSolution]
-    test_zip: bytes
+    tests: List[Union[BundleCase, BundleBatch]]  # [] for remote problems
+    solutions: Dict[str, BundleSolution]         # {} for remote problems
+    test_zip: bytes                              # b'' for remote problems
+    format: int = 1
+    kind: str = KIND_LOCAL                       # KIND_LOCAL, KIND_INTERACTIVE or KIND_REMOTE
+    custom_checker: Optional[BundleCustomChecker] = None
+    interactor: Optional[BundleFile] = None      # set iff kind == KIND_INTERACTIVE
+    remote_judge: str = ''                       # a key of REMOTE_JUDGE_CHOICES iff kind == KIND_REMOTE
+    remote_code: str = ''                        # normalised by RemoteJudge.parse_code
 
     def case_rows(self):
         rows = []
