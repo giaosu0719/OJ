@@ -305,6 +305,14 @@ class APIv1ContestTest(APIv1TestMixin, TestCase):
                             {'add_problems': [{'code': 'class1_sum', 'points': 1, 'order': 3}]})
         self.assertEqual(response.status_code, 400)
 
+    def test_string_boolean_refused(self):
+        self.create()
+        response = self.api('patch', reverse('api_v1_contest_detail', args=['class1_week1']), {'is_visible': 'false'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('is_visible', response.json()['error']['fields'])
+        self.assertFalse(Contest.objects.get(key='class1_week1').is_visible)
+        self.assertEqual(self.create(key='class1_week2', is_private='no').status_code, 400)
+
     def test_get_contest(self):
         self.create()
         response = self.api('get', reverse('api_v1_contest_detail', args=['class1_week1']))

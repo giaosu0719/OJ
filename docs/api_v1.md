@@ -181,6 +181,8 @@ JSON body. Send only the fields you change.
 | `add_problems` | List of `{"code", "points", "order", "max_submissions"}` to add. A problem already in the contest is refused. |
 | `remove_problems` | List of problem codes to remove. Only before the contest starts. |
 
+`is_visible` and `is_private` must be JSON `true` or `false`, here and in `POST /api/v1/orgs/<slug>/contests`. A string such as `"false"` is refused with `400`.
+
 Publish a contest:
 
 ```bash

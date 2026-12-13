@@ -284,6 +284,15 @@ def profile_ids(usernames, errors):
     return list(found.values())
 
 
+def json_bool(body, field, errors, default=False):
+    """A JSON boolean from `body`. Strings such as "false" are refused, so they cannot publish by accident."""
+    value = body.get(field, default)
+    if not isinstance(value, bool):
+        errors[field] = _('Use true or false.')
+        return default
+    return value
+
+
 def problem_rows(entries, errors, field):
     """Turn `[{code, points, order, max_submissions}]` into rows of problem ids for the problem formset."""
     if not isinstance(entries, list):
@@ -341,7 +350,7 @@ class APIContestCreate(APIView):
             'name': body.get('name', ''),
             'description': body.get('description', ''),
             'format_name': body.get('format_name', 'default'),
-            'is_private': bool(body.get('is_private', False)),
+            'is_private': json_bool(body, 'is_private', errors),
             'is_visible': False,
             'start_time': parse_time(body, 'start_time', errors),
             'end_time': parse_time(body, 'end_time', errors),
@@ -375,9 +384,6 @@ def validate_contest_forms(form, formset):
         raise APIError(400, 'invalid_contest', _('The contest is invalid.'), errors)
 
 
-PATCHABLE_FIELDS = ('name', 'description', 'is_visible', 'is_private')
-
-
 class APIContestDetail(APIView):
     def get_contest(self, key):
         contest = get_object_or_404(Contest, key=key)
@@ -395,9 +401,12 @@ class APIContestDetail(APIView):
 
         values = model_to_dict(contest, fields=CONTEST_FORM_FIELDS)
         values['private_contestants'] = [profile.id for profile in values['private_contestants']]
-        for field in PATCHABLE_FIELDS:
+        for field in ('name', 'description'):
             if field in body:
-                values[field] = body[field] if field in ('name', 'description') else bool(body[field])
+                values[field] = body[field]
+        for field in ('is_visible', 'is_private'):
+            if field in body:
+                values[field] = json_bool(body, field, errors)
         for field in ('start_time', 'end_time'):
             if field in body:
                 values[field] = parse_time(body, field, errors)
