@@ -68,9 +68,8 @@ Date drafted: 2026-12-13. Status: **implemented on branch `problem-pipeline-v2`;
   of the organization they just created. Commit `0990a317` replaced `org.admins.add(self.request.user.profile)` with
   the admins field and did not handle the case where the field is hidden.
 - With `DEBUG = False` and no `LOGGING` in `dmoj/settings.py`, Django sends `django.request` errors only to
-  `mail_admins`; with `ADMINS` empty a 500 leaves no traceback anywhere. The "segmentation fault" seen when creating an
-  organization has not been reproduced: first reproduce with T1 in place and logging on (T8), and only then look
-  further (uwsgi workers killed by a signal show `DAMN ! worker N (pid: …) died, killed by signal 11` in the uwsgi log).
+  `mail_admins`; with `ADMINS` empty a 500 leaves no traceback anywhere. If creating an organization still fails after T1, reproduce
+  it with logging on (T8) before looking further (uwsgi workers killed by a signal show `DAMN ! worker N (pid: …) died, killed by signal 11` in the uwsgi log).
 
 ### 3.2. Membership
 
@@ -130,7 +129,7 @@ Since `15dc95b5` the bridge rejects judges whose handshake has protocol version 
 (`judge/bridge/judge_handler.py: on_handshake`) and routes work by the `storages` the judge announces. The judge side
 of that change is VNOI judge-server `a4c2d4a0` (2026-09-09, "report supported storages instead of problem lists"), so a
 judge image works only if it was built from judge-server source at or after that commit. Judge images built before
-it (the 2024 `judge-tier2` / `judge-tiervnoj` images, for example) are rejected; that is why v1 was never judged locally.
+it are rejected by the bridge.
 
 A judge image is a runtimes base image plus judge-server fetched at build time: `.docker/tierN/Dockerfile` in
 judge-server starts `FROM vnoj/runtimes-tierN`, downloads judge-server at `TAG` (default `master`), runs
@@ -266,7 +265,7 @@ Three layers, because the site cannot judge in CI (§3.6):
    what the web data page builds, and the generated `init.yml` (`checker: {name: bridged, args: {files, lang, type}}`,
    `interactive: {files, type: testlib, lang: CPP20}`). Also: the same problem set up through the web data page and
    through the importer produce the same `init.yml` (one test builds both). If the `init.yml` matches what the web page
-   produces, the judge treats both the same, and the web page path is already used in production.
+   produces, the judge treats both the same, and the web page path is the one setters already use.
 2. **Client, before upload (T7, the skill).** The setter's machine checks the checker and the interactor themselves:
    - Checker: compile `checker.cpp` with the same `testlib.h` the judge uses (the skill downloads a pinned version).
      For every test, run `main`, then `checker <in> <main output> <out>`: exit code 0 (`_ok`) everywhere. Run `wrong`:

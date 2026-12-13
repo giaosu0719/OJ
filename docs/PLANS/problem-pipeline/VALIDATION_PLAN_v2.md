@@ -56,7 +56,7 @@ stores `''` instead. The importer now does the same (`init.yml` gets `checker: s
 
 ## 4. Not verified here
 
-- Judges other than tier1 (production images are built the same way from the same judge-server source).
+- Judge tiers other than tier1 (they are built the same way from the same judge-server source).
 - A real remote-judge submission (the remote-judge flow itself is validated in the remote-judge plan; v2 only creates
   the problems).
 - The organization pages in a browser: covered by view tests (create, edit, add members, users page form), not
