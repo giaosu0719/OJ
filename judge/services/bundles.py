@@ -105,7 +105,9 @@ def _attach_checker_and_grader(data, bundle):
         data.custom_checker.save(file_name, ContentFile(checker_file.data), save=False)
     else:
         data.checker = bundle.checker
-        data.checker_args = json.dumps(bundle.checker_args)
+        # Empty arguments are stored as '' (as the web data page does), so init.yml gets `checker: standard`.
+        # A `{name: standard, args: {}}` mapping makes the judge run the checker after an interactor accepts.
+        data.checker_args = json.dumps(bundle.checker_args) if bundle.checker_args else ''
         data.custom_checker = None
 
     if bundle.kind == KIND_INTERACTIVE:

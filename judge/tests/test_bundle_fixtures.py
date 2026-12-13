@@ -72,5 +72,7 @@ class BundleFixturesTest(TestCase):
         self.assertEqual(ProblemData.objects.get(problem=problem).grader, 'interactive')
         init = self.init_yml(problem)
         self.assertEqual(init['interactive'], {'files': 'interactor.cpp', 'type': 'testlib', 'lang': 'CPP20'})
+        # Not a mapping: the judge runs a checker after the interactor unless the checker is the plain 'standard'.
+        self.assertEqual(init['checker'], 'standard')
         self.assertEqual(len(init['test_cases']), 2)
         self.assertTrue(problem_data_storage.exists('%s/interactor.cpp' % problem.code))

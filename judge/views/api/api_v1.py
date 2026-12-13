@@ -151,7 +151,10 @@ class APIProblemImport(APIView):
             'warnings': result['warnings'],
             'kind': result.get('kind'),
             'remote_url': result.get('remote_url'),
-            'solutions': {name: {'file': s.file, 'language': s.language} for name, s in bundle.solutions.items()},
+            'solutions': {
+                name: {'file': s.file, 'language': s.language, 'expect': s.expect}
+                for name, s in bundle.solutions.items()
+            },
         }, status=200 if dry_run or not result['created'] else 201)
 
 

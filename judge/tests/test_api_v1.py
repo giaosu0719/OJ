@@ -120,6 +120,10 @@ class APIv1ProblemImportTest(APIv1TestMixin, TestCase):
         data = response.json()['data']
         self.assertEqual(data['cases'], 6)
         self.assertEqual(data['warnings'], [])
+        # Format 1 bundles have no expected verdicts.
+        self.assertEqual(data['solutions'], {
+            'main': {'file': 'solutions/main.cpp', 'language': 'CPP17', 'expect': None},
+        })
 
         problem = Problem.objects.get(code='class1_sum')
         self.assertFalse(problem.is_public)
