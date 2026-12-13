@@ -721,6 +721,8 @@ def edit_profile(request):
 @require_POST
 @login_required
 def generate_api_token(request):
+    if not request.user.is_superuser:
+        return JsonResponse({'error': _('Only site administrators can generate API tokens.')}, status=403)
     profile = request.profile
     with revisions.create_revision(atomic=True):
         revisions.set_user(request.user)
