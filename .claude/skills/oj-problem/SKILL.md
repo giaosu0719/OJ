@@ -43,7 +43,7 @@ In the working folder:
 2. Run `validator.py` on every generated input.
 3. Stress-test: generate many small random inputs with `gen.py`, run `main` and `brute` on each, and compare. Repeat until there are 0 mismatches over a large number of runs.
 4. Generate the final tests into `tests/NN.in` and `tests/NN.out` (NN = 01, 02, ...). Use: a few small samples, edge cases, and max-size cases. Produce each `.out` with `main`. Validate every `.in`.
-5. Keep the total test-case rows at or below 100. A batch adds two marker rows, so count them.
+5. Keep the total test-case rows at or below 100, the site's limit for setters (the API does not enforce it for superusers). A batch adds two marker rows, so count them.
 
 ## 4. Write `problem.yml` and zip the bundle
 

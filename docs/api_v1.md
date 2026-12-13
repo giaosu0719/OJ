@@ -88,7 +88,7 @@ Errors:
 
 ### `GET /api/v1/problems/<code>`
 
-Returns `code`, `name`, `time_limit`, `memory_limit`, `points`, `partial`, `is_public`, `organization`, `languages` (language keys you can submit), `cases` (number of test cases) and `url`. Returns `404` if you cannot see the problem.
+Returns `code`, `name`, `time_limit`, `memory_limit`, `points`, `partial`, `is_public`, `organization`, `languages` (the language keys you can submit: allowed for the problem and with a judge online; empty when no judge is connected), `cases` (number of test cases) and `url`. Returns `404` if you cannot see the problem.
 
 ```bash
 curl -H "Authorization: Bearer $OJ_TOKEN" https://oj.example.com/api/v1/problems/myorg_sum2
@@ -106,16 +106,15 @@ curl -H "Authorization: Bearer $OJ_TOKEN" -H 'Content-Type: application/json' \
 
 Success: `201` with `{"id": 12345, "url": "https://oj.example.com/submission/12345"}`.
 
-The submission follows the same rules as a submission on the site (pending limit, allowed languages, submission limits). It never counts toward a contest. Remote problems are refused.
+The submission goes through the same checks as a submission on the site. Superusers, the only API users, are exempt from the pending-submission limit and from problem bans, as on the site. It never counts toward a contest, so contest submission limits do not apply. Remote problems are refused.
 
 Errors:
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `invalid_submission` | Unknown language, language not allowed for this problem, or empty source. Details in `fields`. |
+| 400 | `invalid_submission` | Unknown language, a language not in the problem's `languages`, or empty source. Details in `fields`. |
 | 400 | `remote_problem` | The problem is a remote-judge problem |
-| 403 | `language_not_allowed`, `banned`, `submission_limit`, `no_credit` | The site refuses the submission (the `code` says why) |
-| 429 | `too_many_pending` | You have too many pending submissions. Wait and retry. |
+| 403 | `no_credit` | The organization has no credit left (only when organization credit limitation is on) |
 
 ### `GET /api/v1/submissions/<id>`
 
@@ -237,7 +236,7 @@ solutions:                 # optional; not stored, returned in the response
 | `format` | yes | Must be `1` | |
 | `code` | yes | Non-empty string; must start with the organization prefix | |
 | `name` | yes | Non-empty string | |
-| `time_limit` | yes | Number > 0 (seconds). The site cap `VNOJ_PROBLEM_TIMELIMIT_LIMIT` (5 s by default) applies unless the user may set higher limits. | |
+| `time_limit` | yes | Number > 0 (seconds). The site cap `VNOJ_PROBLEM_TIMELIMIT_LIMIT` (5 s by default) applies unless the user may set higher limits. Superusers may, so it does not stop API users. | |
 | `memory_limit` | yes | Integer > 0 (KB) | |
 | `points` | yes | Number > 0 | |
 | `partial` | no | `true` or `false` | `true` |
@@ -289,7 +288,7 @@ Inside a batch, a case has only `in` and `out`. `points` and `pretest` are set o
 |---|---|---|
 | Zip file size | 64 MiB | `VNOJ_API_BUNDLE_MAX_SIZE` |
 | Total uncompressed size of all zip entries | 8 times the zip size limit | (fixed ratio) |
-| Test-case rows (a batch adds two marker rows) | 100 | `VNOJ_TESTCASE_HARD_LIMIT` (users with `create_mass_testcases` are not limited) |
+| Test-case rows (a batch adds two marker rows) | 100 | `VNOJ_TESTCASE_HARD_LIMIT` (users with `create_mass_testcases` are not limited; superusers have it) |
 
 ## Hidden by default, and how publishing works
 
