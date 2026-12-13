@@ -23,7 +23,7 @@ Ask for anything not given, and confirm it back:
 - Problem code. It must start with the organization prefix. Get the prefix from `curl -H "Authorization: Bearer $OJ_TOKEN" "$OJ_URL/api/v1/me"` (the `prefix` field of the organization).
 - Limits: time limit (seconds), memory limit (KB).
 - Scoring: plain test cases with points, or subtask batches (points per batch, see `docs/api_v1.md`).
-- Language for the model solution (e.g. `CPP17`). Check that it is in the problem's `languages` after import.
+- Language for the model solution (e.g. `CPP17`). Check that it is in the problem's `languages` after import. `languages` lists only languages with a judge online; if it is empty, no judge is connected and submissions will be refused.
 - Contest: create a new one (ask for key, name, start and end time with time zone) or add to an existing one (its key).
 
 ## 2. Write the files
@@ -89,7 +89,7 @@ The result must be `AC` on every case. If it is not:
 
 ## 7. Contest
 
-- New contest: `POST $OJ_URL/api/v1/orgs/<slug>/contests` with `key`, `name`, `start_time`, `end_time` (ISO 8601 with time zone) and `problems: [{code, points, order, max_submissions}]`. Run with `"dry_run": true` first.
+- New contest: `POST $OJ_URL/api/v1/orgs/<slug>/contests` with `key`, `name`, `start_time`, `end_time` (ISO 8601 with time zone) and `problems: [{code, points, order, max_submissions}]`. `max_submissions` is `null` for no limit; `0` is refused. Run with `"dry_run": true` first.
 - Existing contest: `PATCH $OJ_URL/api/v1/contests/<key>` with `{"add_problems": [{code, points, order, max_submissions}]}`.
 
 A contest created by the API is hidden. Report its key and URL.
