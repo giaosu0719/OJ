@@ -94,6 +94,10 @@ api_v1_patterns = [
          name='api_v1_submission_create'),
     path('submissions/<int:pk>', api.api_v1.APISubmissionDetail.as_view(), name='api_v1_submission_detail'),
     path('contests/<str:key>', api.api_v1.APIContestDetail.as_view(), name='api_v1_contest_detail'),
+    path('contests/<str:key>/update', api.api_v1.APIContestUpdate.as_view(), name='api_v1_contest_update'),
+    path('orgs/<str:slug>/members', api.api_v1.APIOrgMembers.as_view(), name='api_v1_org_members'),
+    path('orgs/<str:slug>/members/remove', api.api_v1.APIOrgMembersRemove.as_view(),
+         name='api_v1_org_members_remove'),
 ]
 
 
@@ -346,6 +350,7 @@ urlpatterns = [
         path('/tags/<int:pk>/edit', organization.OrganizationTagUpdate.as_view(), name='organization_tag_edit'),
         path('/tags/<int:pk>/delete', organization.OrganizationTagDelete.as_view(), name='organization_tag_delete'),
         path('/kick', organization.KickUserWidgetView.as_view(), name='organization_user_kick'),
+        path('/members/add', organization.OrganizationAddMembers.as_view(), name='organization_members_add'),
         path('/usage', organization.OrganizationStorageDashboard.as_view(), name='organization_monthly_usage'),
         path('/usage/archived', organization.OrganizationArchivedProblems.as_view(),
              name='organization_archived_problems'),

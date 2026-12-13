@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from judge.models import Profile
-from judge.models.tests.util import create_user
+from judge.models.tests.util import create_organization, create_user
 
 
 class APITokenAdminOnlyTestCase(TestCase):
@@ -63,3 +63,27 @@ class APITokenAdminOnlyTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.normal_profile.refresh_from_db()
         self.assertIsNone(self.normal_profile.api_token)
+
+
+class APITokenOrganizationAdminTestCase(TestCase):
+    def setUp(self):
+        self.org_admin = create_user(username='orgadmin', is_staff=True)
+        create_organization(name='class1', admins=('orgadmin',))
+        self.profile = Profile.objects.get(user=self.org_admin)
+
+    def test_organization_admin_cannot_generate_token(self):
+        self.client.force_login(self.org_admin)
+        response = self.client.post(reverse('generate_api_token'))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('error', response.json())
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.api_token)
+
+    def test_organization_admin_token_rejected(self):
+        # Even a token stored by other means (for example an old one) is refused on every API path.
+        token = self.profile.generate_api_token()
+        response = self.client.get(reverse('home'), HTTP_AUTHORIZATION=f'Bearer {token}')
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response['WWW-Authenticate'], 'Bearer realm="API"')

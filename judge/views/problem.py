@@ -40,6 +40,7 @@ from judge.utils.codeforces_polygon import ImportPolygonError, PolygonImporter
 from judge.utils.infinite_paginator import InfinitePaginationMixin
 from judge.utils.opengraph import generate_opengraph
 from judge.utils.pdfoid import PDF_RENDERING_ENABLED, render_pdf
+from judge.utils.problem_defaults import problem_initial
 from judge.utils.problems import hot_problems, user_attempted_ids, \
     user_completed_ids
 from judge.utils.strings import safe_float_or_none, safe_int_or_none
@@ -1013,16 +1014,7 @@ class ProblemCreate(PermissionRequiredMixin, TitleMixin, CreateView):
         initial = super(ProblemCreate, self).get_initial()
         initial = initial.copy()
         initial['description'] = misc_config(self.request)['misc_config']['description_example']
-        initial['memory_limit'] = 262144  # 256 MB
-        initial['partial'] = True
-        try:
-            initial['group'] = ProblemGroup.objects.get(name='Uncategorized').pk
-        except ProblemGroup.DoesNotExist:
-            initial['group'] = ProblemGroup.objects.order_by('id').first().pk
-        try:
-            initial['types'] = ProblemType.objects.get(name='uncategorized').pk
-        except ProblemType.DoesNotExist:
-            initial['types'] = ProblemType.objects.order_by('id').first().pk
+        initial.update(problem_initial())
         return initial
 
 

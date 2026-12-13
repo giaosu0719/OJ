@@ -17,9 +17,10 @@ from django.db import transaction
 from django.utils import timezone
 from lxml import etree as ET
 
-from judge.models import Language, Problem, ProblemData, ProblemGroup, ProblemTestCase, ProblemTranslation, \
+from judge.models import Language, Problem, ProblemData, ProblemTestCase, ProblemTranslation, \
     ProblemType, Profile, Solution
 from judge.utils.problem_data import ProblemDataCompiler
+from judge.utils.problem_defaults import default_problem_group
 from judge.views.widgets import django_uploader
 
 __all__ = ['ImportPolygonError', 'PolygonImporter']
@@ -851,7 +852,7 @@ class PolygonImporter:
             'memory_limit': self.meta['memory_limit'],
             'description': self.meta['description'],
             'partial': self.meta['partial'],
-            'group': ProblemGroup.objects.order_by('id').first(),  # Uncategorized
+            'group': default_problem_group(),
             'points': 0.01,
         })
         problem.save()

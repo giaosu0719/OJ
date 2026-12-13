@@ -1,0 +1,18 @@
+format: 2
+code: fixorg_divisor
+name: Any divisor
+time_limit: 1.0
+memory_limit: 262144
+points: 1
+partial: false
+statement: statement.md
+checker:
+  type: testlib
+  file: checker.cpp
+tests:
+  - {in: tests/01.in, out: tests/01.out, points: 0, pretest: true}
+  - {in: tests/02.in, out: tests/02.out, points: 50}
+  - {in: tests/03.in, out: tests/03.out, points: 50}
+solutions:
+  main: {file: solutions/main.cpp, language: CPP17}
+  wrong: {file: solutions/wrong.cpp, language: CPP17, expect: WA}

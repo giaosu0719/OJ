@@ -278,6 +278,14 @@ DMOJ_PROBLEM_MAX_TIME_LIMIT = 60  # seconds
 DMOJ_PROBLEM_MIN_MEMORY_LIMIT = 0  # kilobytes
 DMOJ_PROBLEM_MAX_MEMORY_LIMIT = 1048576  # kilobytes
 DMOJ_PROBLEM_MIN_PROBLEM_POINTS = 0
+# Initial values on the problem create pages (site and admin) and for bundles that omit them.
+# Group and type are looked up by name; when missing, the one with the lowest id is used.
+DMOJ_PROBLEM_DEFAULT_TIME_LIMIT = 1.0  # seconds
+DMOJ_PROBLEM_DEFAULT_MEMORY_LIMIT = 262144  # kilobytes
+DMOJ_PROBLEM_DEFAULT_POINTS = 0
+DMOJ_PROBLEM_DEFAULT_PARTIAL = False
+DMOJ_PROBLEM_DEFAULT_GROUP = 'Uncategorized'
+DMOJ_PROBLEM_DEFAULT_TYPE = 'uncategorized'
 DMOJ_PROBLEM_HOT_PROBLEM_COUNT = 7
 
 # Grace period before a soft-deleted problem is permanently removed

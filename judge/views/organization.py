@@ -31,13 +31,13 @@ from judge.forms import OrganizationForm, OrganizationProblemTagForm, QuotaGrant
 from judge.models import BlogPost, Comment, Contest, Organization, \
     OrganizationRequest, Problem, Profile, Submission
 from judge.models.profile import OrganizationMonthlyUsage, OrganizationQuota
+from judge.services.organizations import SlotsExceeded, add_admin_to_group, add_members, parse_usernames
 from judge.services.problems import QuotaExceeded, create_org_problem
 from judge.tasks import restore_organization_archived_problems
 from judge.utils.cache_helper import storage_pie_cache_factory
 from judge.utils.celery import redirect_to_task_status
 from judge.utils.infinite_paginator import InfinitePaginationMixin
-from judge.utils.organization import add_admin_to_group, add_quota_context, archived_problems_queryset, \
-    quota_error_response
+from judge.utils.organization import add_quota_context, archived_problems_queryset, quota_error_response
 from judge.utils.problem_archive import restore_problem_from_archive
 from judge.utils.problems import user_completed_ids
 from judge.utils.ranker import ranker
@@ -473,8 +473,12 @@ class CreateOrganization(PermissionRequiredMixin, TitleMixin, CreateView):
             # short_name is show in ranking
             org.short_name = org.slug[:20]
             org.free_credit = org.monthly_free_credit_limit
-            add_admin_to_group(form)
-            # don't need to org.save, the form.save() in `add_admin_to_group` will do it
+            org.save()
+            form.save_m2m()
+            if 'admins' not in form.fields:
+                # Users without `judge.organization_admin` do not get the admins field: the creator is the admin.
+                org.admins.add(self.request.profile)
+            add_admin_to_group(org)
             return HttpResponseRedirect(self.get_success_url())
 
     def dispatch(self, request, *args, **kwargs):
@@ -517,8 +521,9 @@ class EditOrganization(LoginRequiredMixin, TitleMixin, AdminOrganizationMixin, U
         with revisions.create_revision(atomic=True):
             revisions.set_comment(_('Edited from site'))
             revisions.set_user(self.request.user)
-            add_admin_to_group(form)
-            return super(EditOrganization, self).form_valid(form)
+            response = super(EditOrganization, self).form_valid(form)
+            add_admin_to_group(self.object)
+            return response
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -1257,3 +1262,36 @@ class RestoreArchivedProblem(LoginRequiredMixin, AdminOrganizationMixin, View):
             messages.error(request, _('Could not restore %s from the archive. Please try again later.')
                            % problem.code)
         return HttpResponseRedirect(reverse('organization_archived_problems', args=[self.organization.slug]))
+
+
+class OrganizationAddMembers(LoginRequiredMixin, AdminOrganizationMixin, View):
+    """POST only: add existing users, pasted as usernames, to the organization (PLAN_v2 §6)."""
+
+    def post(self, request, *args, **kwargs):
+        organization = self.organization
+        users_url = organization.get_users_url()
+        usernames = parse_usernames(request.POST.get('usernames', ''))
+        if not usernames:
+            messages.error(request, _('Enter at least one username.'))
+            return HttpResponseRedirect(users_url)
+
+        try:
+            result = add_members(organization, usernames)
+        except SlotsExceeded as e:
+            messages.error(request, ngettext(
+                'The organization can only receive %d more member. Nothing was added.',
+                'The organization can only receive %d more members. Nothing was added.',
+                e.can_add) % e.can_add)
+            return HttpResponseRedirect(users_url)
+
+        if result.added:
+            count = len(result.added)
+            messages.success(request, ngettext('Added %d user.', 'Added %d users.', count) % count)
+        if result.already_members:
+            messages.warning(request, _('Already members: %s') % ', '.join(result.already_members))
+        if result.not_found:
+            messages.warning(request, _('Users not found: %s') % ', '.join(result.not_found))
+        if result.over_org_limit:
+            messages.warning(request, _('Skipped, already in the maximum number of open organizations: %s') %
+                             ', '.join(result.over_org_limit))
+        return HttpResponseRedirect(users_url)

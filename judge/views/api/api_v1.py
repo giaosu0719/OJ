@@ -17,13 +17,14 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
 from judge.forms import ContestForm, ProblemSubmitForm, ProposeContestProblemFormSet
-from judge.models import Contest, Language, Organization, Problem, Profile, Submission
+from judge.models import Contest, Language, Organization, Problem, ProblemData, Profile, Submission
 from judge.services.bundles import BundleImportError, import_problem_bundle
 from judge.services.contests import create_contest, update_contest
+from judge.services.organizations import SlotsExceeded, add_members, can_manage_members, remove_members
 from judge.services.submissions import SubmissionRejected, check_submission_allowed, create_submission
 from judge.utils.problem_bundle import BundleError, parse_bundle
 
-API_VERSION = '1.0'
+API_VERSION = '1.1'
 CONTEST_PROBLEM_PREFIX = 'contest_problems'
 
 
@@ -137,7 +138,7 @@ class APIProblemImport(APIView):
             result = import_problem_bundle(request.user, organization, bundle,
                                            update=as_bool(request.POST.get('update', '')), dry_run=dry_run)
         except BundleImportError as e:
-            code = {409: 'conflict', 403: 'forbidden'}.get(e.status, 'invalid_bundle')
+            code = getattr(e, 'code', None) or {409: 'conflict', 403: 'forbidden'}.get(e.status, 'invalid_bundle')
             raise APIError(e.status, code, _('The bundle cannot be imported.'), e.errors)
 
         problem = result['problem']
@@ -148,7 +149,12 @@ class APIProblemImport(APIView):
             'dry_run': dry_run,
             'cases': result['cases'],
             'warnings': result['warnings'],
-            'solutions': {name: {'file': s.file, 'language': s.language} for name, s in bundle.solutions.items()},
+            'kind': result.get('kind'),
+            'remote_url': result.get('remote_url'),
+            'solutions': {
+                name: {'file': s.file, 'language': s.language, 'expect': s.expect}
+                for name, s in bundle.solutions.items()
+            },
         }, status=200 if dry_run or not result['created'] else 201)
 
 
@@ -159,9 +165,39 @@ def get_visible_problem(user, code):
     return problem
 
 
+def problem_data_or_none(problem):
+    try:
+        return problem.data_files
+    except ProblemData.DoesNotExist:
+        return None
+
+
+def checker_data(data):
+    """The built-in checker name, or `{type, file}` for a custom checker (bridged), as the data page stores it."""
+    if data is None:
+        return None
+    if data.checker != 'bridged':
+        return data.checker
+    try:
+        args = json.loads(data.checker_args or '{}')
+    except ValueError:
+        args = None
+    if not isinstance(args, dict):
+        return {'type': None, 'file': None}
+    return {'type': args.get('type'), 'file': args.get('files')}
+
+
 class APIProblemDetail(APIView):
     def get(self, request, code):
         problem = get_visible_problem(request.user, code)
+        data = problem_data_or_none(problem)
+        interactive = data is not None and data.grader == 'interactive'
+        if problem.is_remote:
+            kind = 'remote'
+        elif interactive:
+            kind = 'interactive'
+        else:
+            kind = 'local'
         return api_response({
             'code': problem.code,
             'name': problem.name,
@@ -174,6 +210,11 @@ class APIProblemDetail(APIView):
             'languages': list(problem.usable_languages.order_by('key').values_list('key', flat=True)),
             'cases': problem.cases.count(),
             'url': request.build_absolute_uri(problem.get_absolute_url()),
+            'kind': kind,
+            'remote_judge': problem.remote_judge or '',
+            'remote_code': problem.remote_code or '',
+            'checker': checker_data(data),
+            'interactive': interactive,
         })
 
 
@@ -384,17 +425,14 @@ def validate_contest_forms(form, formset):
         raise APIError(400, 'invalid_contest', _('The contest is invalid.'), errors)
 
 
-class APIContestDetail(APIView):
+class ContestUpdateMixin:
     def get_contest(self, key):
         contest = get_object_or_404(Contest, key=key)
         if not contest.is_editable_by(self.request.user):
             raise Http404()
         return contest
 
-    def get(self, request, key):
-        return api_response(contest_data(request, self.get_contest(key)))
-
-    def patch(self, request, key):
+    def update_contest(self, request, key):
         contest = self.get_contest(key)
         body = self.json_body()
         errors = {}
@@ -444,3 +482,84 @@ class APIContestDetail(APIView):
         update_contest(request.user, contest, form, formset)
         contest.refresh_from_db()
         return api_response(contest_data(request, contest))
+
+
+class APIContestDetail(ContestUpdateMixin, APIView):
+    def get(self, request, key):
+        return api_response(contest_data(request, self.get_contest(key)))
+
+    def patch(self, request, key):
+        return self.update_contest(request, key)
+
+
+def get_manageable_organization(request, slug):
+    organization = get_object_or_404(Organization, slug=slug)
+    if not can_manage_members(request.user, organization):
+        raise PermissionDenied()
+    return organization
+
+
+def usernames_body(body):
+    """`usernames` from a JSON body: a list of non-empty strings, without repeats."""
+    usernames = body.get('usernames')
+    if not isinstance(usernames, list) or not all(isinstance(name, str) and name for name in usernames):
+        raise APIError(400, 'invalid_members', _('The request is invalid.'),
+                       {'usernames': _('Give a list of usernames.')})
+    return list(dict.fromkeys(usernames))
+
+
+class APIOrgMembers(APIView):
+    """GET: members of the organization. POST: add existing users (PLAN_v2 §5)."""
+
+    def get(self, request, slug):
+        organization = get_manageable_organization(request, slug)
+        admin_ids = set(organization.admins.values_list('id', flat=True))
+        members = organization.members.select_related('user').order_by('user__username')
+        return api_response([{
+            'username': profile.user.username,
+            'is_admin': profile.id in admin_ids,
+        } for profile in members])
+
+    def post(self, request, slug):
+        organization = get_manageable_organization(request, slug)
+        body = self.json_body()
+        errors = {}
+        dry_run = json_bool(body, 'dry_run', errors)
+        usernames = usernames_body(body)
+        if errors:
+            raise APIError(400, 'invalid_members', _('The request is invalid.'), errors)
+
+        try:
+            result = add_members(organization, usernames, dry_run=dry_run)
+        except SlotsExceeded as e:
+            raise APIError(400, 'slots_exceeded', _('Only %d more members fit in this organization. '
+                                                    'Nobody was added.') % e.can_add)
+        return api_response({
+            'added': result.added,
+            'already_members': result.already_members,
+            'not_found': result.not_found,
+            'over_org_limit': result.over_org_limit,
+            'dry_run': dry_run,
+        })
+
+
+class APIOrgMembersRemove(APIView):
+    """POST: remove members; admins are never removed (PLAN_v2 §5)."""
+
+    def post(self, request, slug):
+        organization = get_manageable_organization(request, slug)
+        usernames = usernames_body(self.json_body())
+        result = remove_members(organization, usernames)
+        return api_response({
+            'removed': result.removed,
+            'not_members': result.not_members,
+            'admins': result.admins,
+            'not_found': result.not_found,
+        })
+
+
+class APIContestUpdate(ContestUpdateMixin, APIView):
+    """POST alias of `PATCH /api/v1/contests/<key>` for proxies that reject PATCH (PLAN_v2 E12)."""
+
+    def post(self, request, key):
+        return self.update_contest(request, key)
