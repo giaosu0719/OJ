@@ -16,4 +16,4 @@ number sequences are independent. `VALIDATION_vN.md` records verification result
 
 | Document | Content / status |
 |---|---|
-| [PLAN_v1](problem-pipeline/PLAN_v1.md) | REST API for setters: problem bundle import into an organization, verification submit, organization contests; draft, open questions in §8 |
+| [PLAN_v1](problem-pipeline/PLAN_v1.md) | REST API for setters: problem bundle import into an organization, verification submit, organization contests; implemented on branch `problem-pipeline` |

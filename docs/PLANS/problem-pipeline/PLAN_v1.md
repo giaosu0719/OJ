@@ -1,6 +1,6 @@
 # PLAN_v1 — Problem pipeline API (bundle import, verification submit, organization contests)
 
-Date drafted: 2026-12-13. Status: **draft; decisions agreed except Q7 (§8)**. No database
+Date drafted: 2026-12-13. Status: **implemented on branch `problem-pipeline`; decisions agreed except Q7 (§8)**. No database
 migration.
 
 ## 1. Purpose and scope
