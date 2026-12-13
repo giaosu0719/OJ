@@ -30,10 +30,11 @@ from reversion import revisions
 from judge.comments import CommentedDetailView
 from judge.forms import LanguageLimitFormSet, ProblemCloneForm, ProblemEditForm, ProblemEditTypeGroupForm, \
     ProblemImportPolygonForm, ProblemImportPolygonStatementFormSet, ProblemSubmitForm, ProposeProblemSolutionFormSet
-from judge.models import Contest, ContestSubmission, Judge, Language, Problem, ProblemGroup, \
-    ProblemTranslation, ProblemType, Profile, RemoteAccount, RuntimeVersion, Solution, Submission, SubmissionSource
+from judge.models import Contest, Judge, Language, Problem, ProblemGroup, ProblemTranslation, ProblemType, Profile, \
+    RemoteAccount, RuntimeVersion, Solution, Submission
 from judge.remote_judge.constants import REMOTE_LANGUAGE_KEY, WINDOW
 from judge.remote_judge.registry import get_remote_judge, is_paused as is_remote_judge_paused
+from judge.services.submissions import SubmissionRejected, check_submission_allowed, create_submission
 from judge.template_context import misc_config
 from judge.utils.codeforces_polygon import ImportPolygonError, PolygonImporter
 from judge.utils.infinite_paginator import InfinitePaginationMixin
@@ -353,89 +354,32 @@ class ProblemSubmitMixin:
         if not form.is_valid():
             return None, form  # Return None to indicate validation failure
 
-        # Validation checks
-        if (
-            not request.user.has_perm('judge.spam_submission') and
-            Submission.objects.filter(user=request.profile, rejudged_date__isnull=True)
-                              .exclude(status__in=['D', 'IE', 'CE', 'AB']).count() >= settings.DMOJ_SUBMISSION_LIMIT
-        ):
-            return HttpResponse(format_html('<h1>{0}</h1>', _('You submitted too many submissions.')), status=429), None
+        try:
+            check_submission_allowed(request.user, self.object, form.cleaned_data['language'],
+                                     contest_problem=self.contest_problem,
+                                     remaining_submission_count=self.remaining_submission_count)
+        except SubmissionRejected as e:
+            if e.code == 'too_many_pending':
+                return HttpResponse(format_html('<h1>{0}</h1>', e.message), status=429), None
+            if e.code == 'language_not_allowed':
+                raise PermissionDenied()
+            titles = {
+                'banned': _('Banned from submitting'),
+                'submission_limit': _('Too many submissions'),
+                'no_credit': _('No credit'),
+            }
+            return generic_message(request, titles[e.code], e.message), None
 
-        if not self.object.allowed_languages.filter(id=form.cleaned_data['language'].id).exists():
-            raise PermissionDenied()
-
-        if not request.user.is_superuser and self.object.banned_users.filter(id=request.profile.id).exists():
-            return generic_message(request, _('Banned from submitting'),
-                                   _('You have been declared persona non grata for this problem. '
-                                     'You are permanently barred from submitting to this problem.')), None
-
-        # Must check for zero and not None. None means infinite submissions remaining.
-        if self.remaining_submission_count == 0:
-            return generic_message(request, _('Too many submissions'),
-                                   _('You have exceeded the submission limit for this problem.')), None
-
-        # Organization credit check
-        if settings.VNOJ_ENABLE_ORGANIZATION_CREDIT_LIMITATION:
-            # check if the problem belongs to any organization
-            organization = None
-            if self.object.is_organization_private:
-                organization = self.object.organization
-
-            if organization is None:
-                # check if the contest belongs to any organization
-                if self.contest_problem is not None:
-                    contest_object = request.profile.current_contest.contest
-
-                    if contest_object.is_organization_private:
-                        organization = contest_object.organization
-
-            # check if org have credit to execute this submission
-            if organization is not None:
-                if not organization.has_credit_left():
-                    org_name = organization.name
-                    return generic_message(
-                        request,
-                        _('No credit'),
-                        _(
-                            'The organization %s has no credit left to execute this submission. '
-                            'Ask the organization to buy more credit.',
-                        )
-                        % org_name,
-                    ), None
-
-        # Create submission
-        with transaction.atomic():
-            new_submission = form.save(commit=False)
-
-            contest_problem = self.contest_problem
-            if contest_problem is not None:
-                # Use the contest object from current_contest.contest because we already use it
-                # in profile.update_contest().
-                new_submission.contest_object = request.profile.current_contest.contest
-                if request.profile.current_contest.live:
-                    new_submission.locked_after = new_submission.contest_object.locked_after
-                new_submission.save()
-                ContestSubmission(
-                    submission=new_submission,
-                    problem=contest_problem,
-                    participation=request.profile.current_contest,
-                ).save()
-            else:
-                new_submission.save()
-
-            submission_file = form.files.get('submission_file', None)
-            source_url = submission_uploader(
-                submission_file=submission_file,
-                problem_code=new_submission.problem.code,
-                user_id=new_submission.user.user.id,
-            ) if submission_file else ''
-
-            source = SubmissionSource(submission=new_submission, source=form.cleaned_data['source'] + source_url)
-            source.save()
-
-        # Save a query.
-        new_submission.source = source
-        new_submission.judge(force_judge=True, judge_id=form.cleaned_data['judge'])
+        new_submission = form.save(commit=False)
+        submission_file = form.files.get('submission_file', None)
+        source_url = submission_uploader(
+            submission_file=submission_file,
+            problem_code=new_submission.problem.code,
+            user_id=new_submission.user.user.id,
+        ) if submission_file else ''
+        create_submission(request.profile, new_submission, form.cleaned_data['source'],
+                          contest_problem=self.contest_problem, judge_id=form.cleaned_data['judge'],
+                          source_url=source_url)
 
         # In contest mode, we should log the ip
         if settings.VNOJ_OFFICIAL_CONTEST_MODE:

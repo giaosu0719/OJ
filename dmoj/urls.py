@@ -85,6 +85,17 @@ register_patterns = [
     path('api/token/remove/', user.remove_api_token, name='remove_api_token'),
 ]
 
+api_v1_patterns = [
+    path('me', api.api_v1.APIMe.as_view(), name='api_v1_me'),
+    path('orgs/<str:slug>/problems/import', api.api_v1.APIProblemImport.as_view(), name='api_v1_problem_import'),
+    path('orgs/<str:slug>/contests', api.api_v1.APIContestCreate.as_view(), name='api_v1_contest_create'),
+    path('problems/<str:code>', api.api_v1.APIProblemDetail.as_view(), name='api_v1_problem_detail'),
+    path('problems/<str:code>/submissions', api.api_v1.APISubmissionCreate.as_view(),
+         name='api_v1_submission_create'),
+    path('submissions/<int:pk>', api.api_v1.APISubmissionDetail.as_view(), name='api_v1_submission_detail'),
+    path('contests/<str:key>', api.api_v1.APIContestDetail.as_view(), name='api_v1_contest_detail'),
+]
+
 
 def exception(request):
     if not request.user.is_superuser:
@@ -105,6 +116,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('i18n/', include('django.conf.urls.i18n')),
     path('accounts/', include(register_patterns)),
+    path('api/v1/', include(api_v1_patterns)),
     path('', include('social_django.urls')),
 
     # URL Shortener management (on main domain)

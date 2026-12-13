@@ -175,6 +175,10 @@ class APIMiddleware(object):
             if not hmac.compare_digest(digest, request.user.profile.api_token):
                 raise HTTPError()
 
+            # API tokens are restricted to site administrators
+            if not request.user.is_superuser:
+                raise HTTPError()
+
             request._cached_user = request.user
             request.csrf_processing_done = True
             request.session['2fa_passed'] = True

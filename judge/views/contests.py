@@ -43,7 +43,8 @@ from judge.forms import ContestAnnouncementForm, ContestCloneForm, ContestDownlo
 from judge.models import Contest, ContestAnnouncement, ContestMoss, ContestParticipation, ContestProblem, \
     ContestSubmission, ContestTag, Language, Organization, Problem, ProblemClarification, Profile, Solution, Submission
 from judge.ratings import RATING_CLASS, RATING_LEVELS, RATING_VALUES
-from judge.tasks import on_new_contest, prepare_contest_data, rescore_problem, run_moss
+from judge.services.contests import create_contest, update_contest
+from judge.tasks import prepare_contest_data, rescore_problem, run_moss
 from judge.utils.celery import redirect_to_task_status, task_status_by_id, task_status_url_by_id
 from judge.utils.cms import parse_csv_ranking
 from judge.utils.infinite_paginator import InfinitePaginationMixin
@@ -1454,25 +1455,16 @@ class CreateContest(PermissionRequiredMixin, TitleMixin, CreateView):
         data['contest_problem_formset'] = self.get_contest_problem_formset()
         return data
 
-    def save_contest_form(self, form):
-        self.object = form.save()
-        self.object.authors.add(self.request.profile)
-        self.object.save()
+    def get_contest_organization(self):
+        return None
 
     def post(self, request, *args, **kwargs):
         self.object = None
-        form = ContestForm(request.POST or None)
+        form = self.get_form()
         form_set = self.get_contest_problem_formset()
         if form.is_valid() and form_set.is_valid():
-            with revisions.create_revision(atomic=True):
-                self.save_contest_form(form)
-                for problem in form_set.save(commit=False):
-                    problem.contest = self.object
-                    problem.save()
-
-                revisions.set_comment(_('Created on site'))
-                revisions.set_user(self.request.user)
-            on_new_contest.delay(self.object.key)
+            self.object = create_contest(self.request.user, form, form_set,
+                                         organization=self.get_contest_organization())
             return HttpResponseRedirect(self.get_success_url())
         else:
             return self.render_to_response(self.get_context_data(*args, **kwargs))
@@ -1529,20 +1521,7 @@ class EditContest(ContestMixin, LoginRequiredMixin, TitleMixin, UpdateView):
         form_set = self.get_contest_problem_formset()
 
         if form.is_valid() and form_set.is_valid():
-            with revisions.create_revision(atomic=True):
-                form.save()
-                problems = form_set.save(commit=False)
-
-                for problem in form_set.deleted_objects:
-                    problem.delete()
-
-                for problem in problems:
-                    problem.contest = self.object
-                    problem.save()
-
-                revisions.set_comment(_('Edited from site'))
-                revisions.set_user(self.request.user)
-
+            update_contest(self.request.user, self.object, form, form_set)
             return HttpResponseRedirect(self.get_success_url())
         else:
             return self.render_to_response(self.get_context_data(object=self.object))
