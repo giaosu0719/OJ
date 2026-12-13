@@ -8,13 +8,19 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.http import Http404
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from judge.forms import ContestForm, ProposeContestProblemForm
 from judge.models import Contest, ContestParticipation, Judge, Language, Problem, ProblemData, ProblemTestCase, \
     Solution, Submission
-from judge.models.tests.util import create_organization, create_problem_group, create_user
+from judge.models.tests.util import create_organization, create_problem, create_problem_group, create_user
+from judge.services.bundles import BundleImportError, import_problem_bundle
+from judge.services.submissions import SubmissionRejected, check_submission_allowed
+from judge.utils.problem_bundle import parse_bundle
+from judge.views.api.api_v1 import get_visible_problem
 
 PROBLEM_YML = """\
 format: 1
@@ -318,3 +324,267 @@ class APIv1ContestTest(APIv1TestMixin, TestCase):
         response = self.api('get', reverse('api_v1_contest_detail', args=['class1_week1']))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['data']['key'], 'class1_week1')
+
+
+def form_time(value):
+    return timezone.localtime(value).strftime('%Y-%m-%d %H:%M:%S')
+
+
+class APIv1ImportRulesTest(APIv1TestMixin, TestCase):
+    def test_case_limit_refuses_non_superuser(self):
+        # Superusers hold judge.create_mass_testcases, so the limit is checked on the service with a plain user.
+        plain = create_user(username='plainteacher')
+        bundle = parse_bundle(make_bundle('class1_sum'), settings.VNOJ_API_BUNDLE_MAX_SIZE)
+        with override_settings(VNOJ_TESTCASE_HARD_LIMIT=5):
+            with self.assertRaises(BundleImportError) as cm:
+                import_problem_bundle(plain, self.org, bundle, dry_run=True)
+        self.assertEqual(cm.exception.status, 400)
+        self.assertIn('problem.yml:tests', cm.exception.errors)
+        self.assertFalse(Problem.objects.filter(code='class1_sum').exists())
+
+        # The bundle has 6 test case rows, so a limit of 6 is enough.
+        with override_settings(VNOJ_TESTCASE_HARD_LIMIT=6):
+            result = import_problem_bundle(plain, self.org, bundle, dry_run=True)
+        self.assertEqual(result['cases'], 6)
+
+    @override_settings(VNOJ_TESTCASE_HARD_LIMIT=2)
+    def test_case_limit_does_not_stop_superuser(self):
+        with patch('judge.services.problems.on_new_problem'):
+            response = self.import_bundle()
+        self.assertEqual(response.status_code, 201, response.content)
+
+    @override_settings(VNOJ_QUOTA_ENFORCEMENT_ENABLED=True, VNOJ_ORGANIZATION_DEFAULT_MAX_PROBLEMS=0)
+    def test_problem_quota_exceeded(self):
+        response = self.import_bundle()
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()['error']['code'], 'invalid_bundle')
+        self.assertIn('bundle', response.json()['error']['fields'])
+        self.assertFalse(Problem.objects.filter(code='class1_sum').exists())
+
+    @override_settings(VNOJ_QUOTA_ENFORCEMENT_ENABLED=False, VNOJ_ORGANIZATION_DEFAULT_MAX_PROBLEMS=0)
+    def test_problem_quota_ignored_when_not_enforced(self):
+        with patch('judge.services.problems.on_new_problem'):
+            response = self.import_bundle()
+        self.assertEqual(response.status_code, 201, response.content)
+
+    def test_update_problem_of_another_organization_forbidden(self):
+        other = create_organization(name='other')
+        with patch('judge.services.problems.on_new_problem'):
+            self.import_bundle()
+        Problem.objects.filter(code='class1_sum').update(organization=other)
+        response = self.import_bundle(update='true')
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertEqual(response.json()['error']['code'], 'forbidden')
+
+    def test_update_without_edit_rights_forbidden(self):
+        with patch('judge.services.problems.on_new_problem'):
+            self.import_bundle()
+        # Same organization, but not an author or curator of the problem and without judge.edit_all_problem.
+        coteacher = create_user(username='coteacher', user_permissions=('edit_own_problem',))
+        bundle = parse_bundle(make_bundle('class1_sum'), settings.VNOJ_API_BUNDLE_MAX_SIZE)
+        with self.assertRaises(BundleImportError) as cm:
+            import_problem_bundle(coteacher, self.org, bundle, update=True, dry_run=True)
+        self.assertEqual(cm.exception.status, 403)
+
+
+class APIv1SubmissionRulesTest(APIv1TestMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        with patch('judge.services.problems.on_new_problem'):
+            self.import_bundle()
+        self.problem = Problem.objects.get(code='class1_sum')
+        self.language = Language.objects.get(key='CPP17')
+        judge = Judge.objects.create(name='judge1', auth_key='x', online=True,
+                                     storages=[self.problem.effective_storage])
+        judge.runtimes.add(self.language)
+
+    def submit(self, language='CPP17', token=None):
+        return self.api('post', reverse('api_v1_submission_create', args=['class1_sum']),
+                        {'language': language, 'source': 'int main() {}'}, token=token)
+
+    def add_submissions(self, user, count, status='QU'):
+        for _i in range(count):
+            Submission.objects.create(user=user.profile, problem=self.problem, language=self.language,
+                                      status=status)
+
+    def test_remote_problem_rejected(self):
+        Problem.objects.filter(pk=self.problem.pk).update(remote_judge='codeforces', remote_code='1234A')
+        response = self.submit()
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()['error']['code'], 'remote_problem')
+        self.assertFalse(Submission.objects.exists())
+
+    def test_language_not_allowed_for_problem(self):
+        self.problem.allowed_languages.remove(self.language)
+        response = self.submit()
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()['error']['code'], 'invalid_submission')
+        self.assertFalse(Submission.objects.exists())
+
+    def test_language_not_allowed_refused_for_non_superuser(self):
+        self.problem.allowed_languages.clear()
+        with self.assertRaises(SubmissionRejected) as cm:
+            check_submission_allowed(self.student, self.problem, self.language)
+        self.assertEqual(cm.exception.code, 'language_not_allowed')
+
+    def test_pending_limit_refused_for_non_superuser(self):
+        self.add_submissions(self.student, settings.DMOJ_SUBMISSION_LIMIT)
+        with self.assertRaises(SubmissionRejected) as cm:
+            check_submission_allowed(self.student, self.problem, self.language)
+        self.assertEqual(cm.exception.code, 'too_many_pending')
+
+    def test_finished_submissions_do_not_count_towards_pending_limit(self):
+        self.add_submissions(self.student, settings.DMOJ_SUBMISSION_LIMIT, status='D')
+        check_submission_allowed(self.student, self.problem, self.language)
+
+    @patch.object(Submission, 'judge')
+    def test_superuser_exempt_from_pending_limit(self, judge_mock):
+        self.add_submissions(self.admin, settings.DMOJ_SUBMISSION_LIMIT)
+        response = self.submit()
+        self.assertEqual(response.status_code, 201, response.content)
+
+    def test_hidden_problem_is_404_for_non_member(self):
+        with self.assertRaises(Http404):
+            get_visible_problem(self.outsider, 'class1_sum')
+
+    def test_hidden_problem_is_404_for_member_without_rights(self):
+        # Organization members see only public problems, so a hidden problem is still a 404 for a student.
+        with self.assertRaises(Http404):
+            get_visible_problem(self.student, 'class1_sum')
+
+    def test_hidden_problem_visible_to_superuser(self):
+        self.assertEqual(get_visible_problem(self.admin, 'class1_sum'), self.problem)
+
+
+class APIv1ContestRulesTest(APIv1TestMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        with patch('judge.services.problems.on_new_problem'):
+            self.import_bundle('class1_sum')
+            self.import_bundle('class1_mul')
+        self.now = timezone.now()
+        self.judge_setup = Judge.objects.create(name='judge1', auth_key='x', online=True,
+                                                storages=[Problem.objects.get(code='class1_sum').effective_storage])
+        self.judge_setup.runtimes.add(Language.objects.get(key='CPP17'))
+
+    def create(self, **fields):
+        body = {
+            'key': 'class1_week1',
+            'name': 'Week 1',
+            'start_time': (self.now - timedelta(minutes=1)).isoformat(),
+            'end_time': (self.now + timedelta(days=1)).isoformat(),
+            'problems': [{'code': 'class1_sum', 'points': 100, 'order': 1}],
+        }
+        body.update(fields)
+        with patch('judge.services.contests.on_new_contest'):
+            return self.api('post', reverse('api_v1_contest_create', args=['class1']), body)
+
+    def contest_form(self, user, days, key='class1_long'):
+        start = self.now - timedelta(minutes=1)
+        return ContestForm(data={
+            'key': key,
+            'name': 'Long',
+            'start_time': form_time(start),
+            'end_time': form_time(start + timedelta(days=days)),
+            'format_name': 'default',
+            'description': '',
+            'scoreboard_visibility': 'V',
+        }, user=user)
+
+    def test_superuser_can_create_long_contest(self):
+        response = self.create(end_time=(self.now + timedelta(days=20)).isoformat())
+        self.assertEqual(response.status_code, 201, response.content)
+
+    def test_duration_limit_refused_without_permission(self):
+        form = self.contest_form(self.student, settings.VNOJ_CONTEST_DURATION_LIMIT + 6)
+        self.assertFalse(form.is_valid())
+        codes = [error.code for error in form.non_field_errors().as_data()]
+        self.assertIn('contest_duration_too_long', codes)
+
+    def test_duration_at_limit_allowed_without_permission(self):
+        form = self.contest_form(self.student, settings.VNOJ_CONTEST_DURATION_LIMIT)
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_duration_limit_lifted_by_permission(self):
+        longer = create_user(username='longer', user_permissions=('long_contest_duration',))
+        form = self.contest_form(longer, settings.VNOJ_CONTEST_DURATION_LIMIT + 6)
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def site_create_data(self, days, key='class1_long'):
+        start = self.now - timedelta(minutes=1)
+        return {
+            'key': key,
+            'name': 'Long',
+            'start_time': form_time(start),
+            'end_time': form_time(start + timedelta(days=days)),
+            'format_name': 'default',
+            'description': '',
+            'scoreboard_visibility': 'V',
+            'contest_problems-TOTAL_FORMS': '0',
+            'contest_problems-INITIAL_FORMS': '0',
+            'contest_problems-MIN_NUM_FORMS': '0',
+            'contest_problems-MAX_NUM_FORMS': '1000',
+        }
+
+    def test_site_create_refuses_long_contest_without_permission(self):
+        creator = create_user(username='creator', user_permissions=('add_contest',))
+        self.client.force_login(creator)
+        with patch('judge.services.contests.on_new_contest'):
+            response = self.client.post(reverse('contest_new'), self.site_create_data(20))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Contest.objects.filter(key='class1_long').exists())
+
+    def test_site_create_allows_long_contest_with_permission(self):
+        creator = create_user(username='creator2', user_permissions=('add_contest', 'long_contest_duration'))
+        self.client.force_login(creator)
+        with patch('judge.services.contests.on_new_contest'):
+            response = self.client.post(reverse('contest_new'), self.site_create_data(20))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Contest.objects.filter(key='class1_long').exists())
+
+    def test_form_hides_problem_the_user_cannot_see(self):
+        hidden = Problem.objects.get(code='class1_sum')
+        form = ProposeContestProblemForm(data={'problem': hidden.pk, 'points': 100, 'order': 1,
+                                               'max_submissions': ''}, user=self.outsider)
+        self.assertFalse(form.is_valid())
+        self.assertIn('problem', form.errors)
+
+    def test_form_offers_problem_the_user_authored(self):
+        author = create_user(username='author')
+        own = create_problem(code='outside_own', authors=('author',))
+        form = ProposeContestProblemForm(data={'problem': own.pk, 'points': 100, 'order': 1,
+                                               'max_submissions': ''}, user=author)
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def publish(self, key='class1_week1'):
+        Contest.objects.filter(key=key).update(is_visible=True)
+
+    @patch.object(Submission, 'judge')
+    def test_member_submits_to_hidden_problem_in_contest(self, judge_mock):
+        self.create(problems=[{'code': 'class1_mul', 'points': 100, 'order': 1}])
+        self.publish()
+        self.client.force_login(self.student)
+        submit_url = reverse('problem_submit', args=['class1_mul'])
+        data = {'language': Language.objects.get(key='CPP17').id, 'source': 'int main() {}', 'judge': ''}
+
+        # Not in the contest yet: the problem is still hidden, so the site refuses the submit.
+        self.assertEqual(self.client.post(submit_url, data).status_code, 403)
+        self.assertEqual(self.client.post(reverse('contest_join', args=['class1_week1'])).status_code, 302)
+
+        response = self.client.post(submit_url, data)
+        self.assertEqual(response.status_code, 302, response.content)
+        judge_mock.assert_called_once()
+        self.assertTrue(Submission.objects.filter(problem__code='class1_mul', user=self.student.profile,
+                                                  contest_object__key='class1_week1').exists())
+
+    def test_non_member_cannot_open_contest_page(self):
+        self.create()
+        self.publish()
+        url = reverse('contest_view', args=['class1_week1'])
+
+        # The site answers 403 (PrivateContest) rather than 404 for an organization-private contest.
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(url).status_code, 200)

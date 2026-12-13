@@ -1,9 +1,11 @@
 import io
 import zipfile
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
-from judge.utils.problem_bundle import BundleBatch, BundleCase, BundleError, BundleSolution, parse_bundle
+from judge.utils.problem_bundle import (
+    BundleBatch, BundleCase, BundleCustomChecker, BundleError, BundleFile, BundleSolution, parse_bundle,
+)
 
 MAX_SIZE = 1024 * 1024
 
@@ -207,8 +209,8 @@ class ProblemBundleTest(SimpleTestCase):
         errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY, checker='nope'))))
         self.assertIn('problem.yml:checker', errors)
 
-    def test_format_not_one(self):
-        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY, format='2'))))
+    def test_format_not_one_or_two(self):
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY, format='3'))))
         self.assertIn('problem.yml:format', errors)
 
     def test_not_a_zip(self):
@@ -250,3 +252,225 @@ class ProblemBundleTest(SimpleTestCase):
         self.assertIn('problem.yml:time_limit', errors)
         self.assertIn('problem.yml:checker', errors)
         self.assertIn('problem.yml:statement', errors)
+
+    def test_format_one_rejects_v2_keys(self):
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY + INTERACTIVE_LINES))))
+        self.assertIn('problem.yml:interactive', errors)
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY + REMOTE_LINES))))
+        self.assertIn('problem.yml:remote', errors)
+
+    def test_format_one_rejects_checker_mapping(self):
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY + checker_lines()), CHECKER_FILES)))
+        self.assertIn('problem.yml:checker', errors)
+
+    def test_format_one_rejects_expect(self):
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY + SOLUTION_LINES), SOLUTION_FILES)))
+        self.assertIn('problem.yml:solutions.wrong.expect', errors)
+
+    def test_format_one_solutions_have_no_expect(self):
+        bundle = self.run_parse(make_zip(bundle_files(make_yaml(PLAIN_BODY + MAIN_SOLUTION_LINES))))
+        self.assertIsNone(bundle.solutions['main'].expect)
+        self.assertEqual(bundle.format, 1)
+        self.assertEqual(bundle.kind, 'local')
+
+    def test_format_one_points_zero_rejected(self):
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY, points='0'))))
+        self.assertIn('problem.yml:points', errors)
+
+    def test_format_one_time_limit_required(self):
+        errors = self.errors_of(make_zip(bundle_files(make_yaml(PLAIN_BODY, time_limit=None))))
+        self.assertIn('problem.yml:time_limit', errors)
+
+
+CHECKER_FILES = {'checker/check.cpp': 'checker source'}
+INTERACTOR_FILES = {'interactor/interact.cpp': 'interactor source'}
+SOLUTION_FILES = {'solutions/other.cpp': 'other', 'solutions/wrong.cpp': 'wrong'}
+MAIN_SOLUTION_LINES = ['solutions:', '  main: {file: solutions/main.cpp, language: CPP17}']
+SOLUTION_LINES = MAIN_SOLUTION_LINES + [
+    '  other: {file: solutions/other.cpp, language: CPP17}',
+    '  wrong: {file: solutions/wrong.cpp, language: CPP17, expect: WA}',
+]
+INTERACTIVE_LINES = ['interactive:', '  file: interactor/interact.cpp']
+REMOTE_LINES = ['remote:', '  judge: codeforces', '  code: 1234A']
+
+
+def checker_lines(file_name='checker/check.cpp', checker_type='testlib', extra=()):
+    return ['checker:', '  type: %s' % checker_type, '  file: %s' % file_name] + list(extra)
+
+
+def format2_yaml(body, **changes):
+    return make_yaml(body, format='2', **changes)
+
+
+class ProblemBundleV2Test(SimpleTestCase):
+    def run_parse(self, data):
+        return parse_bundle(io.BytesIO(data), MAX_SIZE)
+
+    def errors_of(self, data):
+        with self.assertRaises(BundleError) as ctx:
+            self.run_parse(data)
+        return ctx.exception.errors
+
+    def test_minimal_bundle_uses_settings_defaults(self):
+        yml = format2_yaml(PLAIN_BODY, time_limit=None, memory_limit=None, points=None)
+        bundle = self.run_parse(make_zip(bundle_files(yml)))
+        self.assertEqual(bundle.format, 2)
+        self.assertEqual(bundle.kind, 'local')
+        self.assertEqual(bundle.time_limit, 1.0)
+        self.assertEqual(bundle.memory_limit, 262144)
+        self.assertEqual(bundle.points, 0.0)
+        self.assertIs(bundle.partial, False)
+
+    @override_settings(
+        DMOJ_PROBLEM_DEFAULT_TIME_LIMIT=2.5, DMOJ_PROBLEM_DEFAULT_MEMORY_LIMIT=1024,
+        DMOJ_PROBLEM_DEFAULT_POINTS=7, DMOJ_PROBLEM_DEFAULT_PARTIAL=True,
+    )
+    def test_defaults_follow_settings(self):
+        yml = format2_yaml(PLAIN_BODY, time_limit=None, memory_limit=None, points=None)
+        bundle = self.run_parse(make_zip(bundle_files(yml)))
+        self.assertEqual(bundle.time_limit, 2.5)
+        self.assertEqual(bundle.memory_limit, 1024)
+        self.assertEqual(bundle.points, 7.0)
+        self.assertIs(bundle.partial, True)
+
+    def test_points_zero_allowed(self):
+        bundle = self.run_parse(make_zip(bundle_files(format2_yaml(PLAIN_BODY, points='0'))))
+        self.assertEqual(bundle.points, 0.0)
+
+    def test_points_negative_rejected(self):
+        errors = self.errors_of(make_zip(bundle_files(format2_yaml(PLAIN_BODY, points='-1'))))
+        self.assertIn('problem.yml:points', errors)
+
+    def test_custom_checker_valid(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines(extra=['  points_as_percentage: true']))
+        bundle = self.run_parse(make_zip(bundle_files(yml, CHECKER_FILES)))
+        self.assertEqual(bundle.checker, 'bridged')
+        self.assertEqual(bundle.checker_args, {})
+        self.assertEqual(bundle.kind, 'local')
+        self.assertIsNone(bundle.interactor)
+        self.assertEqual(bundle.custom_checker, BundleCustomChecker(
+            type='testlib',
+            file=BundleFile(name='checker/check.cpp', data=b'checker source'),
+            points_as_percentage=True,
+        ))
+        with zipfile.ZipFile(io.BytesIO(bundle.test_zip)) as archive:
+            self.assertEqual(sorted(archive.namelist()), ['tests/01.in', 'tests/01.out'])
+
+    def test_custom_checker_percentage_defaults_to_false(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines(checker_type='cms'))
+        bundle = self.run_parse(make_zip(bundle_files(yml, CHECKER_FILES)))
+        self.assertIs(bundle.custom_checker.points_as_percentage, False)
+
+    def test_custom_checker_missing_file(self):
+        errors = self.errors_of(make_zip(bundle_files(format2_yaml(PLAIN_BODY + checker_lines()))))
+        self.assertIn('problem.yml:checker.file', errors)
+
+    def test_custom_checker_bad_extension(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines(file_name='checker/check.py'))
+        errors = self.errors_of(make_zip(bundle_files(yml, {'checker/check.py': 'x'})))
+        self.assertIn('problem.yml:checker.file', errors)
+
+    def test_custom_checker_uppercase_extension(self):
+        # Matches the model's FileExtensionValidator, which ignores case.
+        yml = format2_yaml(PLAIN_BODY + checker_lines(file_name='checker/check.CPP'))
+        bundle = parse_bundle(io.BytesIO(make_zip(bundle_files(yml, {'checker/check.CPP': 'x'}))), MAX_SIZE)
+        self.assertEqual(bundle.custom_checker.file.name, 'checker/check.CPP')
+
+    def test_custom_checker_unknown_type(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines(checker_type='nope'))
+        errors = self.errors_of(make_zip(bundle_files(yml, CHECKER_FILES)))
+        self.assertIn('problem.yml:checker.type', errors)
+
+    def test_custom_checker_percentage_needs_testlib(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines(checker_type='cms', extra=['  points_as_percentage: true']))
+        errors = self.errors_of(make_zip(bundle_files(yml, CHECKER_FILES)))
+        self.assertIn('problem.yml:checker.points_as_percentage', errors)
+
+    def test_custom_checker_unknown_key(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines(extra=['  color: red']))
+        errors = self.errors_of(make_zip(bundle_files(yml, CHECKER_FILES)))
+        self.assertIn('problem.yml:checker.color', errors)
+
+    def test_custom_checker_with_checker_args(self):
+        yml = format2_yaml(PLAIN_BODY + checker_lines() + ['checker_args: {precision: 3}'])
+        errors = self.errors_of(make_zip(bundle_files(yml, CHECKER_FILES)))
+        self.assertIn('problem.yml:checker_args', errors)
+
+    def test_interactive_valid(self):
+        yml = format2_yaml(PLAIN_BODY + INTERACTIVE_LINES)
+        bundle = self.run_parse(make_zip(bundle_files(yml, INTERACTOR_FILES)))
+        self.assertEqual(bundle.kind, 'interactive')
+        self.assertEqual(bundle.interactor, BundleFile(name='interactor/interact.cpp', data=b'interactor source'))
+        self.assertEqual(bundle.checker, 'standard')
+        self.assertIsNone(bundle.custom_checker)
+        with zipfile.ZipFile(io.BytesIO(bundle.test_zip)) as archive:
+            self.assertEqual(sorted(archive.namelist()), ['tests/01.in', 'tests/01.out'])
+
+    def test_interactive_with_custom_checker(self):
+        yml = format2_yaml(PLAIN_BODY + INTERACTIVE_LINES + checker_lines())
+        errors = self.errors_of(make_zip(bundle_files(yml, dict(INTERACTOR_FILES, **CHECKER_FILES))))
+        self.assertIn('problem.yml:interactive', errors)
+
+    def test_interactive_with_non_standard_checker(self):
+        yml = format2_yaml(PLAIN_BODY + INTERACTIVE_LINES + ['checker: floats'])
+        errors = self.errors_of(make_zip(bundle_files(yml, INTERACTOR_FILES)))
+        self.assertIn('problem.yml:interactive', errors)
+
+    def test_interactive_bad_extension(self):
+        lines = ['interactive:', '  file: interactor/interact.py']
+        errors = self.errors_of(make_zip(bundle_files(format2_yaml(PLAIN_BODY + lines),
+                                                      {'interactor/interact.py': 'x'})))
+        self.assertIn('problem.yml:interactive.file', errors)
+
+    def test_remote_valid(self):
+        data = make_zip({'problem.yml': format2_yaml(REMOTE_LINES), 'statement.md': 'Statement'})
+        bundle = self.run_parse(data)
+        self.assertEqual(bundle.kind, 'remote')
+        self.assertEqual(bundle.remote_judge, 'codeforces')
+        self.assertEqual(bundle.remote_code, '1234A')
+        self.assertEqual(bundle.tests, [])
+        self.assertEqual(bundle.solutions, {})
+        self.assertEqual(bundle.test_zip, b'')
+        self.assertIsNone(bundle.custom_checker)
+        self.assertIsNone(bundle.interactor)
+
+    def test_remote_code_is_normalised(self):
+        lines = ['remote:', '  judge: codeforces', '  code: 1234a']
+        data = make_zip({'problem.yml': format2_yaml(lines), 'statement.md': 'Statement'})
+        self.assertEqual(self.run_parse(data).remote_code, '1234A')
+
+    def test_remote_unknown_judge(self):
+        lines = ['remote:', '  judge: nope', '  code: 1234A']
+        errors = self.errors_of(make_zip({'problem.yml': format2_yaml(lines), 'statement.md': 'Statement'}))
+        self.assertIn('problem.yml:remote.judge', errors)
+
+    def test_remote_invalid_code(self):
+        lines = ['remote:', '  judge: codeforces', '  code: hello']
+        errors = self.errors_of(make_zip({'problem.yml': format2_yaml(lines), 'statement.md': 'Statement'}))
+        self.assertIn('problem.yml:remote.code', errors)
+
+    def test_remote_with_tests(self):
+        errors = self.errors_of(make_zip(bundle_files(format2_yaml(PLAIN_BODY + REMOTE_LINES))))
+        self.assertIn('problem.yml:tests', errors)
+
+    def test_remote_with_solutions(self):
+        yml = format2_yaml(REMOTE_LINES + MAIN_SOLUTION_LINES)
+        errors = self.errors_of(make_zip(bundle_files(yml)))
+        self.assertIn('problem.yml:solutions', errors)
+
+    def test_remote_with_checker(self):
+        yml = format2_yaml(REMOTE_LINES + ['checker: floats'])
+        errors = self.errors_of(make_zip(bundle_files(yml)))
+        self.assertIn('problem.yml:checker', errors)
+
+    def test_expect_defaults(self):
+        yml = format2_yaml(PLAIN_BODY + SOLUTION_LINES)
+        bundle = self.run_parse(make_zip(bundle_files(yml, SOLUTION_FILES)))
+        self.assertEqual(bundle.solutions['main'].expect, 'AC')
+        self.assertIsNone(bundle.solutions['other'].expect)
+        self.assertEqual(bundle.solutions['wrong'].expect, 'WA')
+
+    def test_expect_invalid(self):
+        lines = PLAIN_BODY + MAIN_SOLUTION_LINES + ['  bad: {file: solutions/wrong.cpp, language: CPP17, expect: XX}']
+        errors = self.errors_of(make_zip(bundle_files(format2_yaml(lines), SOLUTION_FILES)))
+        self.assertIn('problem.yml:solutions.bad.expect', errors)

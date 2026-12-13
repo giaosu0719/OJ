@@ -51,6 +51,21 @@
 {% endblock %}
 {% block title_ruler %}{% endblock %}
 
+{% block before_users_table %}
+    {% include "messages.html" %}
+    {% if is_admin %}
+        <form method="post" action="{{ url('organization_members_add', organization.slug) }}"
+              class="organization-add-members" style="margin-bottom: 1em;">
+            {% csrf_token %}
+            <textarea name="usernames" rows="3" style="width: 100%;"
+                      placeholder="{{ _('Usernames, separated by spaces, commas or new lines') }}"></textarea>
+            <div style="display: flex; justify-content: flex-end; margin-top: 0.5em;">
+                <button class="submit-bar" type="submit">{{ _('Add members') }}</button>
+            </div>
+        </form>
+    {% endif %}
+{% endblock %}
+
 {% block users_table %}
     {% set table_id='organization-users-table' %}
     {% include "organization/users-table.html" %}

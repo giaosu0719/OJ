@@ -15,6 +15,7 @@ from judge.admin.utils import AdminFastPaginationMixin
 from judge.models import LanguageLimit, OrganizationProblemTag, Problem, ProblemClarification, ProblemTranslation, \
     Profile, Solution
 from judge.utils.problem_data import StorageManager
+from judge.utils.problem_defaults import default_languages, problem_initial
 from judge.utils.views import NoBatchDeleteMixin
 from judge.widgets import AdminHeavySelect2MultipleWidget, AdminHeavySelect2Widget, AdminMartorWidget, \
     AdminSelect2MultipleWidget, AdminSelect2Widget, CheckboxSelectMultipleWithSelectAll
@@ -182,6 +183,14 @@ class ProblemAdmin(AdminFastPaginationMixin, NoBatchDeleteMixin, VersionAdmin):
     list_filter = ('is_public', ProblemCreatorListFilter)
     form = ProblemForm
     date_hierarchy = 'date'
+
+    def get_changeform_initial_data(self, request):
+        # Only used by the add view. Values from GET params take precedence over the defaults.
+        initial = super(ProblemAdmin, self).get_changeform_initial_data(request)
+        for key, value in problem_initial().items():
+            initial.setdefault(key, value)
+        initial['allowed_languages'] = [language.pk for language in default_languages()]
+        return initial
 
     def get_actions(self, request):
         actions = super(ProblemAdmin, self).get_actions(request)

@@ -31,7 +31,7 @@ from judge.forms import OrganizationForm, OrganizationProblemTagForm, QuotaGrant
 from judge.models import BlogPost, Comment, Contest, Organization, \
     OrganizationRequest, Problem, Profile, Submission
 from judge.models.profile import OrganizationMonthlyUsage, OrganizationQuota
-from judge.services.organizations import add_admin_to_group
+from judge.services.organizations import SlotsExceeded, add_admin_to_group, add_members, parse_usernames
 from judge.services.problems import QuotaExceeded, create_org_problem
 from judge.tasks import restore_organization_archived_problems
 from judge.utils.cache_helper import storage_pie_cache_factory
@@ -1268,4 +1268,30 @@ class OrganizationAddMembers(LoginRequiredMixin, AdminOrganizationMixin, View):
     """POST only: add existing users, pasted as usernames, to the organization (PLAN_v2 §6)."""
 
     def post(self, request, *args, **kwargs):
-        raise NotImplementedError
+        organization = self.organization
+        users_url = organization.get_users_url()
+        usernames = parse_usernames(request.POST.get('usernames', ''))
+        if not usernames:
+            messages.error(request, _('Enter at least one username.'))
+            return HttpResponseRedirect(users_url)
+
+        try:
+            result = add_members(organization, usernames)
+        except SlotsExceeded as e:
+            messages.error(request, ngettext(
+                'The organization can only receive %d more member. Nothing was added.',
+                'The organization can only receive %d more members. Nothing was added.',
+                e.can_add) % e.can_add)
+            return HttpResponseRedirect(users_url)
+
+        if result.added:
+            count = len(result.added)
+            messages.success(request, ngettext('Added %d user.', 'Added %d users.', count) % count)
+        if result.already_members:
+            messages.warning(request, _('Already members: %s') % ', '.join(result.already_members))
+        if result.not_found:
+            messages.warning(request, _('Users not found: %s') % ', '.join(result.not_found))
+        if result.over_org_limit:
+            messages.warning(request, _('Skipped, already in the maximum number of open organizations: %s') %
+                             ', '.join(result.over_org_limit))
+        return HttpResponseRedirect(users_url)
